@@ -15,6 +15,7 @@ from basecognition.fixtures import FixtureTransports
 from basecognition.models.common import ContractStatus, utcnow
 from basecognition.providers.generic.command import CIProvider
 from basecognition.providers.generic.events import EventsProvider
+from basecognition.providers.generic.mcp_client import MCPClientProvider
 from basecognition.providers.generic.rest import RestProvider
 from basecognition.providers.integrations.github import GitHubProvider
 from basecognition.providers.integrations.postgres import PostgresProvider
@@ -34,6 +35,7 @@ def bundled_registry_path() -> Path:
 def default_providers(store: SQLiteStore | None = None) -> ProviderRegistry:
     providers = ProviderRegistry()
     providers.register(RestProvider())
+    providers.register(MCPClientProvider())
     if store is not None:
         providers.register(EventsProvider(store))
     providers.register(StripeProvider())
