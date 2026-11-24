@@ -19,8 +19,46 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: System dependencies (sandbox + PostgreSQL server binaries)
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap postgresql
       - run: uv sync --all-extras --locked
+      - name: Chromium for browser tests
+        run: uv run playwright install --with-deps chromium
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy src
-      - run: uv run pytest -q
+      - name: Tests (unit, integration, contracts, e2e demos, security)
+        env:
+          BASECOGNITION_PG_BIN: /usr/lib/postgresql/16/bin
+        run: uv run pytest -q -n auto
+      - run: uv build
+
+  typescript:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/typescript
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image and smoke-test the API
+        env:
+          BC_API_AGENT_TOKEN: ci-agent-token-0123456789
+          BC_API_APP_TOKEN: ci-app-token-0123456789
+          BC_API_ADMIN_TOKEN: ci-admin-token-0123456789
+          BC_DEMO_PG_PASSWORD: ci-demo
+        run: |
+          docker compose build
+          docker compose up -d api
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8787/healthz && break; sleep 2; done
+          curl -fsS -H "Authorization: Bearer $BC_API_AGENT_TOKEN" http://127.0.0.1:8787/v1/contracts | head -c 200
+          docker compose down

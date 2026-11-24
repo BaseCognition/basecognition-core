@@ -293,6 +293,26 @@ def events_ingest(
     typer.echo(f"{'ingested' if inserted else 'duplicate ignored'}: {ev.event_id}")
 
 
+@events_app.command("ingest-otel")
+def events_ingest_otel(
+    task_id: str, spans: Annotated[Path, typer.Argument()], config: ConfigOpt = None
+) -> None:
+    """Ingest tool-call spans from an OpenTelemetry-style JSON file (list of spans)."""
+    from basecognition.context.otel import events_from_spans
+
+    svc = _service(config)
+    data = json.loads(spans.read_text(encoding="utf-8"))
+    items = data if isinstance(data, list) else data.get("spans", [])
+    inserted = 0
+    for ev in events_from_spans(items):
+        try:
+            _, new = svc.ingest_event(task_id, ev)
+        except (ServiceError, AuthorizationError) as exc:
+            _fail(str(exc))
+        inserted += int(new)
+    typer.echo(f"ingested {inserted} tool-call event(s) from {len(items)} span(s)")
+
+
 @app.command()
 def verify(
     task_id: str,

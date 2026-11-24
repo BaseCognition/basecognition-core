@@ -11,7 +11,7 @@ from basecognition.demos.common import DemoResult, FixedClock, deterministic_ids
 from basecognition.demos.pg import DemoUnavailable, demo_postgres_dsn, with_dbname
 from basecognition.evidence.provider import ConnectionConfig
 from basecognition.fixtures.portal import MockPortal
-from basecognition.providers.generic.browser import find_chromium
+from basecognition.providers.generic.browser import chromium_available
 from basecognition.receipts.render import render_text
 from basecognition.security.roles import Principal, Role
 from basecognition.security.secrets import SecretResolver
@@ -79,7 +79,7 @@ def _deactivate(dsn: str, employee: str, keep_active: list[str]) -> None:
 
 
 def run_scenario(name: str, *, store_path: str = ":memory:") -> DemoResult:
-    if find_chromium() is None:
+    if not chromium_available():
         raise DemoUnavailable("no Chromium found; set BASECOGNITION_BROWSER_EXECUTABLE")
     data = load_scenarios("offboarding")
     sc: dict[str, Any] = data["scenarios"][name]

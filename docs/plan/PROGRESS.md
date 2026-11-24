@@ -93,32 +93,32 @@ uv run pytest -q
 - [x] CLI: serve, mcp, worker run, connections check, receipts export, contracts approve/deactivate (compile in M5)
 - [x] Docker Compose + Dockerfile (non-root, read-only, loopback-published); `docker compose config` valid; image build not runnable here (no Docker daemon)
 
-### M5: Experimental intelligence (P1)
-- [ ] ModelAdapter protocol, FakeModelAdapter, OpenAIModelAdapter (opt-in)
-- [ ] NL intent resolver (labelled derivation, ambiguity → unresolved, invalid output safe)
-- [ ] Verification compiler: inspect → draft → static validation → fixture/fault tests → report → explicit approval
-- [ ] Purchase-order API example: generate draft, seeded faults caught, approve, rerun with AI disabled
-- [ ] Malicious generated contract / prompt-injection-in-docs tests
+### M5: Experimental intelligence (P1): DONE
+- [x] ModelAdapter protocol, FakeModelAdapter, OpenAIModelAdapter (opt-in; mock-transport tested, not live)
+- [x] NL intent resolver (allowlisted contracts, typed fields, ambiguity/missing → unresolved, ai_extracted label)
+- [x] Verification compiler (inspect → propose → build → static → fixtures + seeded faults → report → draft/validated; explicit approval)
+- [x] Purchase-order discovery example + `demo compiler` (5 scenarios) + `contracts compile` + REST compile
+- [x] Malicious proposal, write-operation, weakened-rule and prompt-injection tests
 
-### M6: Hardening and release candidate
-- [ ] Threat model doc complete; provider conformance suite across all providers
-- [ ] Docs: architecture, contract-spec, provider-sdk, trust-model, quickstart, deployment, api, compiler, integrations/*
-- [ ] Benchmarks (local, reproducible) + labelled fixture scorecard (false pass/fail counts)
-- [ ] Full gate run, package build (`uv build`), TS build, container smoke test (or documented as not runnable)
-- [ ] Release checklist, CHANGELOG, §21 final report
+### M6: Hardening and release candidate: DONE (except items needing Docker/CI/live credentials)
+- [x] Threat model (docs/trust-model.md); provider conformance suite (11 providers)
+- [x] Docs: architecture, contract-spec, provider-sdk, trust-model, quickstart, deployment, api, compiler, integrations/*
+- [x] Benchmarks (docs/benchmarks.md) + labelled scorecard (201/201, 0 false passes)
+- [x] Full gate, `uv build`, wheel smoke in fresh venv (scripts/release_smoke.sh), TS build/test
+- [ ] Container smoke test: Docker daemon unavailable here (CI `compose` job defined, not observed)
+- [x] Release checklist, CHANGELOG, release report (docs/release-report.md)
+- [x] OTel-style span adapter (context/otel.py, `events ingest-otel`)
 
 ## Acceptance gates (§18)
-AC-01 [ ] AC-02 [ ] AC-03 [ ] AC-04 [ ] AC-05 [x] AC-06 [ ] AC-07 [ ] AC-08 [ ]
-AC-09 [ ] AC-10 [ ] AC-11 [ ] AC-12 [ ] AC-13 [ ] AC-14 [ ] AC-15 [ ]
+AC-01 [x] AC-02 [x] AC-03 [x] AC-04 [x] AC-05 [x] AC-06 [x] AC-07 [x] AC-08 [x]
+AC-09 [x] AC-10 [x] AC-11 [x] AC-12 [x] AC-13 [~ partial: container/CI not run here] AC-14 [x] AC-15 [x]
 
 ## Next chunk
-M5: llm/ (ModelAdapter protocol, FakeModelAdapter, OpenAIModelAdapter via openai SDK with
-mockable http client), intent/nl.py (allowlisted contract choice, strict validation,
-ambiguity/missing → unresolved, origin ai_extracted), compiler/ (OpenAPI GET inspection,
-deterministic starter + model proposal, static validation, developer fixtures + seeded fault
-injection, report, draft/validated only, explicit approval), examples/compiler_discovery
-(purchase-order API) + `basecognition demo compiler` + `contracts compile` CLI + REST compile,
-malicious-draft and prompt-injection tests. Then M6 hardening/docs/release report.
+All milestones are complete within this environment's limits. Remaining items need things this
+container does not have: Docker daemon (image build + container smoke), an observed GitHub
+Actions run, and live sandbox credentials / an OpenAI key. See docs/release-report.md §7. If the
+hourly schedule fires again with nothing new from the founder, verify the branch is pushed and
+gates pass, then report "complete; awaiting founder decisions" without making changes.
 
 ## Chunk log
 * **2026-11-24 (session start, M0):** Repo was empty. Created license, packaging (uv.lock), ADRs
@@ -148,3 +148,6 @@ malicious-draft and prompt-injection tests. Then M6 hardening/docs/release repor
 * **2026-11-24 (M3 done, M4 done):** browser provider + portal, demos 1 and 2, composites;
   REST API, Python SDK, TS client, MCP server, CLI additions, Docker/Compose. pytest 1159 passed
   (parallel, ~40s); ruff/format/mypy clean.
+* **2026-11-24 (M5 + M6):** model adapters, NL intent, compiler + PO example + demo, AI
+  transcript variant; conformance suite, retention purge, OTel adapter, benchmarks, scorecard
+  (201/201), full docs, CI update, wheel release smoke, release report. pytest 1219 passed.

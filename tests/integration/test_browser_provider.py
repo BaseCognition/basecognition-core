@@ -9,12 +9,12 @@ from basecognition.evidence.provider import CollectionContext, ConnectionConfig
 from basecognition.fixtures.portal import MockPortal
 from basecognition.models.common import EvidenceErrorCode
 from basecognition.models.evidence import EvidenceRequest
-from basecognition.providers.generic.browser import BrowserProvider, find_chromium
+from basecognition.providers.generic.browser import BrowserProvider, chromium_available
 from basecognition.security.secrets import SecretResolver
 
 pytestmark = [
     pytest.mark.browser,
-    pytest.mark.skipif(find_chromium() is None, reason="no Chromium available"),
+    pytest.mark.skipif(not chromium_available(), reason="no Chromium available"),
 ]
 NOW = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
 DATA = {

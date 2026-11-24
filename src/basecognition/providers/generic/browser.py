@@ -78,12 +78,26 @@ class BrowserOptions(StrictModel):
 
 
 def find_chromium() -> str | None:
+    """Explicit executable, else the pre-installed build, else None (Playwright's own)."""
     env = os.environ.get("BASECOGNITION_BROWSER_EXECUTABLE")
     if env:
         return env
     root = Path("/opt/pw-browsers")
     candidates = sorted(root.glob("chromium-*/chrome-linux*/chrome")) if root.is_dir() else []
     return str(candidates[-1]) if candidates else None
+
+
+def chromium_available() -> bool:
+    """True if a Chromium build is usable: explicit/pre-installed, or Playwright's own."""
+    if find_chromium():
+        return True
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            return Path(pw.chromium.executable_path).exists()
+    except Exception:  # noqa: BLE001 - any failure means "not available"
+        return False
 
 
 class BrowserProvider:
