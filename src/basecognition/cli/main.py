@@ -336,6 +336,22 @@ def receipts_export(task_id: str, out: Path, config: ConfigOpt = None) -> None:
     typer.echo(f"wrote {len(receipts)} receipt(s) to {out}")
 
 
+@receipts_app.command("purge-evidence")
+def receipts_purge_evidence(
+    run_id: str,
+    config: ConfigOpt = None,
+    yes: Annotated[bool, typer.Option("--yes", help="Confirm deletion")] = False,
+) -> None:
+    """Retention: delete stored evidence content for a run (digests kept; replay disabled)."""
+    if not yes:
+        _fail("this permanently removes evidence content; re-run with --yes")
+    svc = _service(config)
+    from basecognition.models.common import utcnow
+
+    n = svc.store.delete_evidence_content(run_id, utcnow())
+    typer.echo(f"purged evidence content for {n} snapshot(s); receipts now report it unavailable")
+
+
 @receipts_app.command("replay")
 def receipts_replay(receipt_id: str, config: ConfigOpt = None, as_json: JsonOpt = False) -> None:
     """Re-evaluate a receipt from stored evidence only (no source is contacted)."""
