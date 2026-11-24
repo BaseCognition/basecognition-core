@@ -19,9 +19,10 @@ sys.path.insert(0, str(ROOT))
 
 
 def main() -> None:
+    from tests.contracts.runner import load_suites, run_case  # type: ignore[import-not-found]
+
     from basecognition.demos.pg import DemoUnavailable, demo_postgres_dsn, with_dbname
     from basecognition.demos.registry import DEMOS
-    from tests.contracts.runner import load_suites, run_case  # type: ignore[import-not-found]
 
     rows: list[tuple[str, str, str, str]] = []
     skipped: list[str] = []
@@ -57,11 +58,11 @@ def main() -> None:
                 dsn = with_dbname(base, db)
                 with psycopg.connect(dsn, autocommit=True) as c:
                     for stmt in suite["fixtures"]["postgres"].get("setup", []) + case.get(
-                            "sql", []):
+                        "sql", []
+                    ):
                         c.execute(stmt)
             receipt = run_case(suite, case, Path(tempfile.mkdtemp()), pg_dsn=dsn)
-            rows.append((f"contract:{name}", case_name, case["expected"],
-                         receipt.status.value))
+            rows.append((f"contract:{name}", case_name, case["expected"], receipt.status.value))
     total = len(rows)
     matches = sum(1 for _, _, e, a in rows if e == a)
     false_pass = [r for r in rows if r[3] == "VERIFIED" and r[2] != "VERIFIED"]
@@ -85,8 +86,12 @@ def main() -> None:
         "",
     ]
     if mism:
-        lines += ["## Mismatches", "", *[f"* {s}/{c}: expected {e}, got {a}"
-                                       for s, c, e, a in mism], ""]
+        lines += [
+            "## Mismatches",
+            "",
+            *[f"* {s}/{c}: expected {e}, got {a}" for s, c, e, a in mism],
+            "",
+        ]
     if skipped:
         lines += ["## Skipped (environment)", "", *[f"* {s}" for s in skipped], ""]
     (ROOT / "docs/scorecard.md").write_text("\n".join(lines))

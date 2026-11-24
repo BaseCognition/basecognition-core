@@ -38,21 +38,29 @@ def main() -> None:
     )
 
     expr = compile_expression("evidence.refund.amount_minor == inputs.requested_amount_minor")
-    act = {"evidence": {"refund": {"amount_minor": 10000}},
-           "inputs": {"requested_amount_minor": 10000}}
+    act = {
+        "evidence": {"refund": {"amount_minor": 10000}},
+        "inputs": {"requested_amount_minor": 10000},
+    }
     evaluator = ContractEvaluator(CONTRACT)
     inst = instance()
     ev = {"refund": refund_env(), "refunds_for_request": list_env()}
-    ctx = EvaluationContext(now=datetime(2026, 11, 24, 12, 5, tzinfo=UTC) + timedelta(0),
-                            final=False)
+    ctx = EvaluationContext(
+        now=datetime(2026, 11, 24, 12, 5, tzinfo=UTC) + timedelta(0), final=False
+    )
     result = evaluator.evaluate(inst, ev, ctx)
     rows = [
         ("single CEL assertion evaluation", *timed(lambda: expr.evaluate(act), 2000)),
-        ("full refund contract evaluation (7 checks)",
-         *timed(lambda: evaluator.evaluate(inst, ev, ctx), 300)),
-        ("canonical JSON of one evaluation's checks",
-         *timed(lambda: canonical_bytes([c.model_dump(mode="json") for c in result.checks]),
-                500)),
+        (
+            "full refund contract evaluation (7 checks)",
+            *timed(lambda: evaluator.evaluate(inst, ev, ctx), 300),
+        ),
+        (
+            "canonical JSON of one evaluation's checks",
+            *timed(
+                lambda: canonical_bytes([c.model_dump(mode="json") for c in result.checks]), 500
+            ),
+        ),
     ]
     from basecognition.demos.refund import run_scenario
 
