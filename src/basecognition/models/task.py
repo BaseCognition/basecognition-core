@@ -76,6 +76,10 @@ class TaskContext(StrictModel):
     #: Composite tasks: pinned child outcomes (empty for single-contract tasks).
     children: list[PinnedChild] = Field(default_factory=list)
 
+    @property
+    def id(self) -> str:
+        return self.task_id
+
 
 class ExpectedOutcome(StrictModel):
     outcome_id: str

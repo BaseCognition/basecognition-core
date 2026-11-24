@@ -392,6 +392,19 @@ def serve(
     uvicorn.run(create_app(svc, cfg.api), host=bind, port=port or cfg.api.port, log_level="warning")
 
 
+@app.command()
+def mcp(
+    config: ConfigOpt = None,
+    role: Annotated[str, typer.Option(help="Session role: agent or intent_authority")] = "agent",
+) -> None:
+    """Run the MCP server on stdio (never exposes approval, secrets or commands)."""
+    from basecognition.mcp_server.server import run_stdio
+
+    if role not in ("agent", "intent_authority"):
+        _fail("role must be agent or intent_authority")
+    run_stdio(_service(config), role)
+
+
 # ------------------------------------------------------------------ demos
 
 
