@@ -13,6 +13,7 @@ from basecognition.evidence.collector import EvidenceCollector
 from basecognition.evidence.provider import ProviderRegistry
 from basecognition.fixtures import FixtureTransports
 from basecognition.models.common import ContractStatus, utcnow
+from basecognition.providers.generic.browser import BrowserProvider
 from basecognition.providers.generic.command import CIProvider
 from basecognition.providers.generic.events import EventsProvider
 from basecognition.providers.generic.mcp_client import MCPClientProvider
@@ -39,6 +40,7 @@ def default_providers(store: SQLiteStore | None = None) -> ProviderRegistry:
     providers = ProviderRegistry()
     providers.register(RestProvider())
     providers.register(MCPClientProvider())
+    providers.register(BrowserProvider())
     if store is not None:
         providers.register(EventsProvider(store))
     providers.register(StripeProvider())
