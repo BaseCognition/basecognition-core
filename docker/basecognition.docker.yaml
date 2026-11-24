@@ -1,0 +1,12 @@
+# Container configuration. Secrets are env:NAME handles resolved from the container
+# environment (see .env.example); no secret values live in this file.
+store: /data/basecognition.db
+load_bundled_contracts: true
+api:
+  host: 0.0.0.0
+  port: 8787
+  tokens:
+    - {name: agent, role: agent, token: env:BC_API_AGENT_TOKEN}
+    - {name: app, role: intent_authority, token: env:BC_API_APP_TOKEN}
+    - {name: admin, role: admin, token: env:BC_API_ADMIN_TOKEN, namespaces: ["*"]}
+connections: []

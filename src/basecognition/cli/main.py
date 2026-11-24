@@ -331,6 +331,63 @@ def providers_list(config: ConfigOpt = None, as_json: JsonOpt = False) -> None:
     _emit(rows, as_json, text)
 
 
+connections_app = typer.Typer(no_args_is_help=True, help="Configured source connections.")
+app.add_typer(connections_app, name="connections")
+
+
+@connections_app.command("check")
+def connections_check(config: ConfigOpt = None, as_json: JsonOpt = False) -> None:
+    """Statically check connections: provider, read-only operations, secrets, host allowlists.
+
+    Does not contact any source. Exit 0 when every connection is usable, 2 otherwise.
+    """
+    from basecognition.security.secrets import SecretError
+
+    svc = _service(config)
+    rows: list[dict[str, Any]] = []
+    for cid, conn in svc.collector.connections.items():
+        problems: list[str] = []
+        provider = svc.collector.providers.get(conn.provider_id)
+        if provider is None:
+            problems.append(f"provider {conn.provider_id!r} is not registered")
+        else:
+            manifest = provider.describe()
+            if not manifest.dynamic_operations:
+                for op in conn.allowed_operations:
+                    if manifest.operation(op) is None:
+                        problems.append(
+                            f"operation {op!r} is not a read operation of {conn.provider_id}"
+                        )
+        if conn.base_url and not conn.allowed_hosts:
+            problems.append("base_url set but allowed_hosts is empty")
+        if conn.secret:
+            try:
+                svc.collector.secrets.resolve(conn.secret)
+            except SecretError as exc:
+                problems.append(str(exc))
+        if not conn.allowed_operations:
+            problems.append("no allowed_operations: every evidence read would be denied")
+        rows.append(
+            {
+                "connection": cid,
+                "provider": conn.provider_id,
+                "ok": not problems,
+                "fixture": bool(conn.transport or conn.options.get("fixture")),
+                "problems": problems,
+            }
+        )
+    text = (
+        "\n".join(
+            f"{'ok ' if r['ok'] else 'BAD'} {r['connection']} ({r['provider']})"
+            + "".join(f"\n    - {p}" for p in r["problems"])
+            for r in rows
+        )
+        or "no connections"
+    )
+    _emit(rows, as_json, text)
+    raise typer.Exit(0 if all(r["ok"] for r in rows) else 2)
+
+
 worker_app = typer.Typer(no_args_is_help=True, help="Local verification worker.")
 app.add_typer(worker_app, name="worker")
 

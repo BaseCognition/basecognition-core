@@ -1,0 +1,45 @@
+# Local, single-node deployment: API + worker + a disposable demo PostgreSQL.
+# The API is published on the host's loopback interface only.
+#   cp .env.example .env   # then set long random tokens
+#   docker compose up --build
+services:
+  api:
+    build: {context: ., dockerfile: docker/Dockerfile}
+    image: basecognition-core:0.1.0
+    ports: ["127.0.0.1:8787:8787"]
+    environment:
+      BC_API_AGENT_TOKEN: ${BC_API_AGENT_TOKEN:?set BC_API_AGENT_TOKEN in .env}
+      BC_API_APP_TOKEN: ${BC_API_APP_TOKEN:?set BC_API_APP_TOKEN in .env}
+      BC_API_ADMIN_TOKEN: ${BC_API_ADMIN_TOKEN:?set BC_API_ADMIN_TOKEN in .env}
+    volumes:
+      - ./docker/basecognition.docker.yaml:/config/basecognition.yaml:ro
+      - bc-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  worker:
+    image: basecognition-core:0.1.0
+    depends_on: [api]
+    command: ["worker", "run", "--config", "/config/basecognition.yaml"]
+    environment:
+      BC_API_AGENT_TOKEN: ${BC_API_AGENT_TOKEN}
+      BC_API_APP_TOKEN: ${BC_API_APP_TOKEN}
+      BC_API_ADMIN_TOKEN: ${BC_API_ADMIN_TOKEN}
+    volumes:
+      - ./docker/basecognition.docker.yaml:/config/basecognition.yaml:ro
+      - bc-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  postgres:
+    image: postgres:16-alpine
+    profiles: [demo]
+    environment:
+      POSTGRES_USER: bc
+      POSTGRES_PASSWORD: ${BC_DEMO_PG_PASSWORD:?set BC_DEMO_PG_PASSWORD in .env}
+      POSTGRES_DB: demo
+    ports: ["127.0.0.1:55432:5432"]
+volumes:
+  bc-data: {}
