@@ -6,4 +6,4 @@ unset UV_NATIVE_TLS || true
 uv run ruff check
 uv run ruff format --check
 uv run mypy src
-uv run pytest -q "$@"
+uv run pytest -q -n auto "$@"
