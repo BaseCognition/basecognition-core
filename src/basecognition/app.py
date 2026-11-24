@@ -13,6 +13,8 @@ from basecognition.evidence.collector import EvidenceCollector
 from basecognition.evidence.provider import ProviderRegistry
 from basecognition.fixtures import FixtureTransports
 from basecognition.models.common import ContractStatus, utcnow
+from basecognition.providers.generic.command import CIProvider
+from basecognition.providers.integrations.github import GitHubProvider
 from basecognition.providers.integrations.postgres import PostgresProvider
 from basecognition.providers.integrations.stripe import StripeProvider
 from basecognition.runtime.service import VerificationService, _new_id
@@ -31,6 +33,8 @@ def default_providers() -> ProviderRegistry:
     providers = ProviderRegistry()
     providers.register(StripeProvider())
     providers.register(PostgresProvider())
+    providers.register(GitHubProvider())
+    providers.register(CIProvider())
     return providers
 
 

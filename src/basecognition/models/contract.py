@@ -22,7 +22,7 @@ InputType = Literal[
     "string", "integer", "boolean", "timestamp", "string_list", "integer_list", "object"
 ]
 
-REF_PATTERN = r"^(inputs|task)\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"
+REF_PATTERN = r"^(inputs|task|evidence)\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"
 _INPUT_REF_RE = re.compile(r"^inputs\.([a-z][a-z0-9_]*)")
 
 
@@ -54,6 +54,13 @@ class RefBinding(StrictModel):
     def input_name(self) -> str | None:
         match = _INPUT_REF_RE.match(self.ref)
         return match.group(1) if match else None
+
+    def evidence_ref(self) -> tuple[str, list[str]] | None:
+        """``evidence.<id>.<path...>`` → (id, path); a read of earlier, independent evidence."""
+        parts = self.ref.split(".")
+        if parts[0] != "evidence" or len(parts) < 3:
+            return None
+        return parts[1], parts[2:]
 
 
 class ValueBinding(StrictModel):
@@ -156,9 +163,21 @@ class ContractTemplate(StrictModel):
                     raise ValueError(
                         f"assertion {assertion.id!r} requires unknown evidence {req!r}"
                     )
+        declared: set[str] = set()
         for spec in self.evidence:
             for pname, binding in spec.parameters.items():
-                self._check_binding(binding, f"evidence {spec.id!r} parameter {pname!r}")
+                where = f"evidence {spec.id!r} parameter {pname!r}"
+                self._check_binding(binding, where)
+                if isinstance(binding, RefBinding) and binding.ref.startswith("evidence."):
+                    dep = binding.evidence_ref()
+                    if dep is None:
+                        raise ValueError(f"{where}: evidence refs need evidence.<id>.<field>")
+                    if dep[0] not in declared:
+                        raise ValueError(f"{where}: may only reference earlier evidence")
+                    dep_spec = next(e for e in self.evidence if e.id == dep[0])
+                    if dep_spec.baseline != spec.baseline:
+                        raise ValueError(f"{where}: cannot mix baseline and current evidence")
+            declared.add(spec.id)
         if self.correlation.not_before is not None:
             self._check_binding(self.correlation.not_before, "correlation.not_before")
         if self.correlation.task_key is not None:

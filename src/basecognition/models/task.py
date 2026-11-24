@@ -42,6 +42,17 @@ class ToolEvent(StrictModel):
     origin: str = "agent"
 
 
+class PinnedChild(StrictModel):
+    """A composite child outcome pinned at registration (contract version, digest, intent)."""
+
+    outcome_id: str
+    contract_ref: str
+    contract_digest: str
+    required: bool = True
+    intent: dict[str, JSONValue] | None = None
+    requested_scopes: list[Scope]
+
+
 class TaskContext(StrictModel):
     schema_version: int = SCHEMA_VERSION
     task_id: str = Field(pattern=ID_PATTERN)
@@ -62,6 +73,8 @@ class TaskContext(StrictModel):
     requested_scopes: list[Scope] = Field(default_factory=lambda: [Scope.ACTION, Scope.INTENT])
     policy_refs: list[str] = Field(default_factory=list)
     idempotency_key: str | None = Field(default=None, max_length=128)
+    #: Composite tasks: pinned child outcomes (empty for single-contract tasks).
+    children: list[PinnedChild] = Field(default_factory=list)
 
 
 class ExpectedOutcome(StrictModel):

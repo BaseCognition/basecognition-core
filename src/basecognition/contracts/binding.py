@@ -14,7 +14,7 @@ from typing import Any
 
 from basecognition.canonical import format_timestamp
 from basecognition.models.common import IntentOriginKind, Scope, parse_duration
-from basecognition.models.contract import ContractTemplate, InputSpec
+from basecognition.models.contract import CompositeContract, ContractTemplate, InputSpec
 from basecognition.models.instance import ContractInstance
 from basecognition.models.task import IntentOrigin, TaskContext, ToolEvent
 
@@ -92,7 +92,9 @@ def _parse_timestamp(name: str, value: Any) -> datetime:
     return parsed
 
 
-def validate_intent(contract: ContractTemplate, intent: dict[str, Any]) -> dict[str, Any]:
+def validate_intent(
+    contract: ContractTemplate | CompositeContract, intent: dict[str, Any]
+) -> dict[str, Any]:
     """Validate a caller-supplied structured intent for registration."""
     out: dict[str, Any] = {}
     for key, value in intent.items():

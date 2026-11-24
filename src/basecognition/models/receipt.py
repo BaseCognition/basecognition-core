@@ -57,6 +57,9 @@ class OutcomeResult(StrictModel):
     scopes: list[ScopeResult]
     reason_codes: list[str] = Field(default_factory=list)
     summary: str = ""
+    #: Per-outcome evaluation context (composites have per-child deadlines).
+    evaluation_final: bool | None = None
+    deadline_passed: bool | None = None
 
 
 class EvidenceSummary(StrictModel):

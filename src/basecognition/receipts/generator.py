@@ -39,6 +39,8 @@ class EvaluatedOutcome:
     limitations: tuple[str, ...]
     envelopes: dict[str, EvidenceEnvelope]
     evidence_digests: dict[str, str]
+    evaluation_final: bool | None = None
+    deadline_passed: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,8 @@ def build_receipt(
                 scopes=ev.scopes,
                 reason_codes=ev.reason_codes,
                 summary=_outcome_summary(ev),
+                evaluation_final=e.evaluation_final,
+                deadline_passed=e.deadline_passed,
             )
         )
         checks.extend(ev.checks)

@@ -32,11 +32,11 @@ from basecognition.models.common import (
     parse_duration,
     utcnow,
 )
-from basecognition.models.contract import CompositeContract, ContractTemplate
+from basecognition.models.contract import CompositeContract, ContractTemplate, RefBinding
 from basecognition.models.evidence import EvidenceEnvelope
 from basecognition.models.instance import ContractInstance
 from basecognition.models.receipt import ContractRef, VerificationReceipt
-from basecognition.models.task import IntentOrigin, TaskContext, ToolEvent
+from basecognition.models.task import IntentOrigin, PinnedChild, TaskContext, ToolEvent
 from basecognition.receipts.generator import (
     EvaluatedOutcome,
     UnsupportedOutcome,
@@ -69,6 +69,15 @@ class ReplayResult:
     @property
     def matches(self) -> bool:
         return self.original.semantic_digest == self.replayed.semantic_digest
+
+
+@dataclass(frozen=True)
+class OutcomePlan:
+    outcome_id: str
+    entry: RegistryEntry
+    task: TaskContext
+    required: bool
+    baseline_prefix: str
 
 
 def _new_id(prefix: str) -> str:
@@ -138,8 +147,6 @@ class VerificationService:
             )
         entry = self._resolve_contract(contract, op)
         template = entry.contract
-        if isinstance(template, CompositeContract):
-            raise ServiceError("composite registration is handled by register_composite_task")
         try:
             validated = validate_intent(template, intent) if intent else None
         except BindingError as exc:
@@ -154,7 +161,14 @@ class VerificationService:
                 method="structured" if kind is not IntentOriginKind.AI_EXTRACTED else "model",
                 supplied_by=supplied_by or principal.name,
             )
-        requested = scopes or self._default_scopes(template, policy_refs)
+        children: list[PinnedChild] = []
+        if isinstance(template, CompositeContract):
+            children = self._pin_children(template, validated, scopes, policy_refs)
+            requested = scopes or sorted(
+                {s for c in children for s in c.requested_scopes}, key=list(Scope).index
+            )
+        else:
+            requested = scopes or self._default_scopes(template, policy_refs)
         now = self.clock()
         task = TaskContext(
             task_id=task_id,
@@ -170,6 +184,7 @@ class VerificationService:
             requested_scopes=requested,
             policy_refs=policy_refs or [],
             idempotency_key=idempotency_key,
+            children=children,
         )
         existing = self.store.get_task(task_id)
         if existing is not None:
@@ -185,45 +200,117 @@ class VerificationService:
                 "registered intent is immutable"
             )
         self.store.insert_task(task_id, namespace, now, task.model_dump(mode="json"))
-        if any(spec.baseline for spec in template.evidence):
-            await self._capture_baseline(task, template, entry)
+        for plan in self._plans(task):
+            if isinstance(plan.entry.contract, ContractTemplate) and any(
+                spec.baseline for spec in plan.entry.contract.evidence
+            ):
+                await self._capture_baseline(plan)
         return task
 
-    async def _capture_baseline(
-        self, task: TaskContext, template: ContractTemplate, entry: RegistryEntry
-    ) -> None:
+    def _pin_children(
+        self,
+        composite: CompositeContract,
+        intent: dict[str, Any] | None,
+        scopes: list[Scope] | None,
+        policy_refs: list[str] | None,
+    ) -> list[PinnedChild]:
+        pinned: list[PinnedChild] = []
+        for child in composite.children:
+            try:
+                child_entry = self.registry.resolve_runnable(child.contract)
+            except (UnsupportedOperation, RegistryError) as exc:
+                raise ServiceError(f"unsupported child {child.outcome_id}: {exc}") from exc
+            child_contract = child_entry.contract
+            if not isinstance(child_contract, ContractTemplate):
+                raise ServiceError("nested composites are not supported")
+            child_intent: dict[str, Any] = {}
+            for name, binding in child.inputs.items():
+                if isinstance(binding, RefBinding):
+                    src = binding.input_name()
+                    value = (intent or {}).get(src) if src else None
+                else:
+                    value = binding.value
+                if value is not None:
+                    child_intent[name] = value
+            try:
+                checked = validate_intent(child_contract, child_intent) if intent else None
+            except BindingError as exc:
+                raise ServiceError(f"child {child.outcome_id}: {exc}") from exc
+            pinned.append(
+                PinnedChild(
+                    outcome_id=child.outcome_id,
+                    contract_ref=child_entry.ref,
+                    contract_digest=child_entry.digest,
+                    required=child.required,
+                    intent=checked,
+                    requested_scopes=scopes or self._default_scopes(child_contract, policy_refs),
+                )
+            )
+        return pinned
+
+    def _plans(self, task: TaskContext) -> list[OutcomePlan]:
+        """Outcomes to verify: the single contract, or each pinned composite child."""
+        if not task.children:
+            return [OutcomePlan("primary", self._entry_for_task(task), task, True, "")]
+        plans = []
+        for child in task.children:
+            entry = self.registry.get_ref(child.contract_ref)
+            if entry.digest != child.contract_digest:
+                raise ServiceError(f"child contract {child.contract_ref} changed after pinning")
+            child_task = task.model_copy(
+                update={
+                    "contract_ref": child.contract_ref,
+                    "contract_digest": child.contract_digest,
+                    "intent": child.intent,
+                    "requested_scopes": child.requested_scopes,
+                    "children": [],
+                }
+            )
+            plans.append(
+                OutcomePlan(
+                    child.outcome_id, entry, child_task, child.required, f"{child.outcome_id}/"
+                )
+            )
+        return plans
+
+    async def _capture_baseline(self, plan: OutcomePlan) -> None:
         """Capture pre-execution state for transition claims. Immutable once stored."""
+        template = plan.entry.contract
+        assert isinstance(template, ContractTemplate)
         now = self.clock()
         provisional = instantiate(
             template,
-            entry.digest,
-            task,
+            plan.entry.digest,
+            plan.task,
             [],
-            instance_id=f"ci_baseline_{task.task_id}",
-            outcome_id="baseline",
+            instance_id=f"ci_baseline_{plan.task.task_id}_{plan.outcome_id}",
+            outcome_id=plan.outcome_id,
             now=now,
         )
         envelopes = await self.collector.collect_baseline(template, provisional, now=now)
         for spec_id, env in envelopes.items():
             self.store.insert_baseline(
-                task.task_id,
-                spec_id,
+                plan.task.task_id,
+                plan.baseline_prefix + spec_id,
                 env.evidence_id,
                 env.model_dump(mode="json"),
                 env.collected_at,
             )
 
-    def _baselines(self, task_id: str) -> tuple[dict[str, EvidenceEnvelope], dict[str, str]]:
+    def _baselines(
+        self, task_id: str, prefix: str = ""
+    ) -> tuple[dict[str, EvidenceEnvelope], dict[str, str]]:
         envs: dict[str, EvidenceEnvelope] = {}
         digests: dict[str, str] = {}
         for row in self.store.baselines_for_task(task_id):
-            if row["envelope"] is None:
+            key = str(row["spec_id"])
+            if row["envelope"] is None or not key.startswith(prefix) or (not prefix and "/" in key):
                 continue
             env = EvidenceEnvelope.model_validate(row["envelope"])
             if digest(env.model_dump(mode="json")) != row["digest"]:
-                raise ReplayError(f"baseline {row['spec_id']} failed digest check")
-            envs[row["spec_id"]] = env
-            digests[row["spec_id"]] = row["digest"]
+                raise ReplayError(f"baseline {key} failed digest check")
+            envs[key.removeprefix(prefix)] = env
+            digests[key.removeprefix(prefix)] = row["digest"]
         return envs, digests
 
     def _default_scopes(
@@ -303,15 +390,18 @@ class VerificationService:
         for run in reversed(self.store.runs_for_task(task.task_id)):
             if run["state"] != "completed":
                 return str(run["run_id"])
-        entry = self._entry_for_task(task)
-        deadline = task.registered_at + (
-            parse_duration(entry.contract.temporal.deadline_after)
-            if isinstance(entry.contract, ContractTemplate)
-            else timedelta(hours=24)
+        deadline = max(
+            task.registered_at + self._deadline_after(plan.entry) for plan in self._plans(task)
         )
         return self.store.insert_run(
             self.new_id("run"), task.task_id, task.namespace, deadline, None, self.clock()
         )
+
+    @staticmethod
+    def _deadline_after(entry: RegistryEntry) -> timedelta:
+        if isinstance(entry.contract, ContractTemplate):
+            return parse_duration(entry.contract.temporal.deadline_after)
+        return timedelta(hours=24)
 
     def _entry_for_task(self, task: TaskContext) -> RegistryEntry:
         if task.contract_ref is None:
@@ -326,13 +416,13 @@ class VerificationService:
         if run is None:
             raise NotFound(f"unknown run {run_id!r}")
         task = self.get_task(str(run["task_id"]))
-        entry = self._entry_for_task(task)
         now = self.clock()
         attempt = self.store.begin_attempt(run_id, now)
         previous = self._latest_receipt_id(run_id)
         try:
+            plans = self._plans(task)
             receipt = await self._evaluate_attempt(
-                task, entry, run, attempt, now, force_final, previous
+                task, plans, run, attempt, now, force_final, previous
             )
         except Exception as exc:
             self.store.finish_attempt(
@@ -347,12 +437,15 @@ class VerificationService:
             )
             raise
         next_at = None
-        if not receipt.final and isinstance(entry.contract, ContractTemplate):
+        templates = [
+            p.entry.contract for p in plans if isinstance(p.entry.contract, ContractTemplate)
+        ]
+        if not receipt.final and templates:
             rate_limited = any(c.reason_code == "source_rate_limited" for c in receipt.checks)
             next_at = next_attempt_at(
                 now=now,
                 deadline=_parse_ts(str(run["deadline"])),
-                poll_interval=parse_duration(entry.contract.temporal.poll_interval),
+                poll_interval=min(parse_duration(t.temporal.poll_interval) for t in templates),
                 attempt=attempt,
                 run_id=run_id,
                 rate_limited=rate_limited,
@@ -376,7 +469,7 @@ class VerificationService:
     async def _evaluate_attempt(
         self,
         task: TaskContext,
-        entry: RegistryEntry,
+        plans: list[OutcomePlan],
         run: dict[str, Any],
         attempt: int,
         now: datetime,
@@ -384,118 +477,126 @@ class VerificationService:
         previous: str | None,
     ) -> VerificationReceipt:
         run_id = str(run["run_id"])
-        contract = entry.contract
-        if not isinstance(contract, ContractTemplate):
-            raise ServiceError("composite verification is not available in this build yet")
-        if entry.status in (ContractStatus.REVOKED, ContractStatus.DRAFT, ContractStatus.VALIDATED):
-            ref = ContractRef(
-                id=contract.id,
-                version=contract.version,
-                digest=entry.digest,
-                status_at_run=entry.status.value,
-                claim_type=contract.claim_type,
+        evaluated: list[EvaluatedOutcome] = []
+        unsupported: list[UnsupportedOutcome] = []
+        finals: list[bool] = []
+        any_early_final = False
+        any_deadline = False
+        for plan in plans:
+            entry = plan.entry
+            contract = entry.contract
+            if not isinstance(contract, ContractTemplate) or entry.status in (
+                ContractStatus.REVOKED,
+                ContractStatus.DRAFT,
+                ContractStatus.VALIDATED,
+            ):
+                unsupported.append(
+                    UnsupportedOutcome(
+                        outcome_id=plan.outcome_id,
+                        required=plan.required,
+                        reason_code=f"contract_{entry.status.value}",
+                        summary=f"{entry.ref} is {entry.status.value}; it cannot be used for "
+                        "new runs.",
+                        contract_ref=ContractRef(
+                            id=entry.contract.id,
+                            version=entry.contract.version,
+                            digest=entry.digest,
+                            status_at_run=entry.status.value,
+                            claim_type=getattr(contract, "claim_type", None),
+                        ),
+                    )
+                )
+                finals.append(True)
+                continue
+            instance = self._instance_for_run(plan, contract, run_id, now)
+            envelopes = await self.collector.collect(
+                contract, instance, run_id=run_id, attempt=attempt, now=now
             )
-            unsupported = UnsupportedOutcome(
-                outcome_id="primary",
-                required=True,
-                reason_code=f"contract_{entry.status.value}",
-                summary=f"{entry.ref} is {entry.status.value}; it cannot be used for new runs.",
-                contract_ref=ref,
+            digests: dict[str, str] = {}
+            for spec_id, env in envelopes.items():
+                digests[spec_id] = self.store.insert_evidence(
+                    env.evidence_id,
+                    run_id,
+                    attempt,
+                    spec_id,
+                    instance.instance_id,
+                    env.model_dump(mode="json"),
+                    env.collected_at,
+                )
+            deadline_passed = now >= instance.deadline
+            budget_exhausted = attempt >= contract.temporal.max_attempts
+            final = force_final or deadline_passed or budget_exhausted
+            any_early_final = any_early_final or (final and not deadline_passed)
+            any_deadline = any_deadline or deadline_passed
+            ctx = EvaluationContext(now=now, final=final, deadline_passed=deadline_passed)
+            baseline, baseline_digests = self._baselines(task.task_id, plan.baseline_prefix)
+            evaluation = ContractEvaluator(contract).evaluate(instance, envelopes, ctx, baseline)
+            finals.append(final or evaluation.status is not OutcomeStatus.PENDING)
+            evaluated.append(
+                EvaluatedOutcome(
+                    evaluation=evaluation,
+                    instance=instance,
+                    contract_ref=ContractRef(
+                        id=contract.id,
+                        version=contract.version,
+                        digest=entry.digest,
+                        status_at_run=entry.status.value,
+                        claim_type=contract.claim_type,
+                    ),
+                    required=plan.required,
+                    limitations=tuple(contract.limitations),
+                    envelopes={**envelopes, **{f"baseline:{k}": v for k, v in baseline.items()}},
+                    evidence_digests={
+                        **digests,
+                        **{f"baseline:{k}": v for k, v in baseline_digests.items()},
+                    },
+                    evaluation_final=final,
+                    deadline_passed=deadline_passed,
+                )
             )
-            return build_receipt(
-                receipt_id=self.new_id("vr"),
-                run_id=run_id,
-                task=task,
-                evaluated=[],
-                unsupported=[unsupported],
-                evaluated_at=now,
-                issued_at=self.clock(),
-                attempt=attempt,
-                final=True,
-                previous_receipt_id=previous,
-            )
-        instance = self._instance_for_run(task, contract, entry, run_id, now)
-        envelopes = await self.collector.collect(
-            contract, instance, run_id=run_id, attempt=attempt, now=now
-        )
-        digests: dict[str, str] = {}
-        for spec_id, env in envelopes.items():
-            digests[spec_id] = self.store.insert_evidence(
-                env.evidence_id,
-                run_id,
-                attempt,
-                spec_id,
-                instance.instance_id,
-                env.model_dump(mode="json"),
-                env.collected_at,
-            )
-        deadline_passed = now >= instance.deadline
-        budget_exhausted = attempt >= contract.temporal.max_attempts
-        final = force_final or deadline_passed or budget_exhausted
-        ctx = EvaluationContext(now=now, final=final, deadline_passed=deadline_passed)
-        baseline, baseline_digests = self._baselines(task.task_id)
-        evaluation = ContractEvaluator(contract).evaluate(instance, envelopes, ctx, baseline)
-        is_final = final or evaluation.status is not OutcomeStatus.PENDING
         extra = []
-        if final and not deadline_passed:
+        if any_early_final:
             extra.append(
                 "Evaluated before the contract deadline (forced final or polling budget "
                 "exhausted); missing evidence is reported as inconclusive, not failure."
             )
-        ref = ContractRef(
-            id=contract.id,
-            version=contract.version,
-            digest=entry.digest,
-            status_at_run=entry.status.value,
-            claim_type=contract.claim_type,
-        )
-        evaluated = EvaluatedOutcome(
-            evaluation=evaluation,
-            instance=instance,
-            contract_ref=ref,
-            required=True,
-            limitations=tuple(contract.limitations),
-            envelopes={**envelopes, **{f"baseline:{k}": v for k, v in baseline.items()}},
-            evidence_digests={
-                **digests,
-                **{f"baseline:{k}": v for k, v in baseline_digests.items()},
-            },
-        )
+        if task.children:
+            parent = self._entry_for_task(task).contract
+            extra.extend(parent.limitations)
         return build_receipt(
             receipt_id=self.new_id("vr"),
             run_id=run_id,
             task=task,
-            evaluated=[evaluated],
-            unsupported=[],
+            evaluated=evaluated,
+            unsupported=unsupported,
             evaluated_at=now,
             issued_at=self.clock(),
             attempt=attempt,
-            final=is_final,
-            evaluation_final=final,
-            deadline_passed=deadline_passed,
+            final=all(finals),
+            evaluation_final=all(finals),
+            deadline_passed=any_deadline,
             previous_receipt_id=previous,
             extra_limitations=extra,
         )
 
     def _instance_for_run(
         self,
-        task: TaskContext,
+        plan: OutcomePlan,
         contract: ContractTemplate,
-        entry: RegistryEntry,
         run_id: str,
         now: datetime,
     ) -> ContractInstance:
-        instance_id = f"ci_{run_id.removeprefix('run_')}_primary"
+        instance_id = f"ci_{run_id.removeprefix('run_')}_{plan.outcome_id}"
         stored = self.store.get_instance(instance_id)
         if stored is not None:
             return ContractInstance.model_validate(stored)
         instance = instantiate(
             contract,
-            entry.digest,
-            task,
-            self.events(task.task_id),
+            plan.entry.digest,
+            plan.task,
+            self.events(plan.task.task_id),
             instance_id=instance_id,
-            outcome_id="primary",
+            outcome_id=plan.outcome_id,
             now=now,
         )
         self.store.insert_instance(instance.model_dump(mode="json"))
@@ -596,10 +697,15 @@ class VerificationService:
                 digests[r["spec_id"]] = r["digest"]
             ctx = EvaluationContext(
                 now=original.evaluated_at,
-                final=original.evaluation_final,
-                deadline_passed=original.deadline_passed,
+                final=original.evaluation_final
+                if outcome.evaluation_final is None
+                else outcome.evaluation_final,
+                deadline_passed=original.deadline_passed
+                if outcome.deadline_passed is None
+                else outcome.deadline_passed,
             )
-            baseline, baseline_digests = self._baselines(task.task_id)
+            prefix = "" if outcome.outcome_id == "primary" else f"{outcome.outcome_id}/"
+            baseline, baseline_digests = self._baselines(task.task_id, prefix)
             evaluation = ContractEvaluator(contract).evaluate(instance, envelopes, ctx, baseline)
             evaluated.append(
                 EvaluatedOutcome(
@@ -613,9 +719,13 @@ class VerificationService:
                         **digests,
                         **{f"baseline:{k}": v for k, v in baseline_digests.items()},
                     },
+                    evaluation_final=outcome.evaluation_final,
+                    deadline_passed=outcome.deadline_passed,
                 )
             )
         extra = [x for x in original.limitations if x.startswith("Evaluated before the contract")]
+        if task.children:
+            extra.extend(self._entry_for_task(task).contract.limitations)
         replayed = build_receipt(
             receipt_id=self.new_id("vr"),
             run_id=original.run_id,

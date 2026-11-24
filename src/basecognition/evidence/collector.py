@@ -36,6 +36,16 @@ from basecognition.security.secrets import SecretResolver, redact
 COLLECTION_TIMEOUT_SECONDS = 30.0
 
 
+def _evidence_deps(spec: EvidenceSpec) -> list[str]:
+    deps = []
+    for binding in spec.parameters.values():
+        if isinstance(binding, RefBinding):
+            dep = binding.evidence_ref()
+            if dep is not None:
+                deps.append(dep[0])
+    return deps
+
+
 def evidence_id_for(run_id: str, attempt: int, instance_id: str, spec_id: str) -> str:
     h = hashlib.sha256(f"{run_id}|{attempt}|{instance_id}|{spec_id}".encode()).hexdigest()
     return f"ev_{h[:24]}"
@@ -64,20 +74,40 @@ class EvidenceCollector:
         now: datetime,
     ) -> dict[str, EvidenceEnvelope]:
         specs = [s for s in contract.evidence if not s.baseline]
-        results = await asyncio.gather(
-            *(self._collect_one(contract, instance, s, run_id, attempt, now) for s in specs)
-        )
-        return {s.id: env for s, env in zip(specs, results, strict=True)}
+        return await self._collect_levels(contract, instance, specs, run_id, attempt, now)
+
+    async def _collect_levels(
+        self,
+        contract: ContractTemplate,
+        instance: ContractInstance,
+        specs: list[EvidenceSpec],
+        run_id: str,
+        attempt: int,
+        now: datetime,
+    ) -> dict[str, EvidenceEnvelope]:
+        """Collect independent specs concurrently; chained specs after their dependencies."""
+        level: dict[str, int] = {}
+        for spec in specs:  # declaration order guarantees dependencies come first
+            deps = [d for d in _evidence_deps(spec) if d in level]
+            level[spec.id] = 1 + max((level[d] for d in deps), default=-1)
+        results: dict[str, EvidenceEnvelope] = {}
+        for lvl in sorted(set(level.values())):
+            batch = [s for s in specs if level[s.id] == lvl]
+            envs = await asyncio.gather(
+                *(
+                    self._collect_one(contract, instance, s, run_id, attempt, now, results)
+                    for s in batch
+                )
+            )
+            results.update({s.id: e for s, e in zip(batch, envs, strict=True)})
+        return results
 
     async def collect_baseline(
         self, contract: ContractTemplate, instance: ContractInstance, *, now: datetime
     ) -> dict[str, EvidenceEnvelope]:
         """Collect baseline (pre-execution) evidence for transition claims."""
         specs = [s for s in contract.evidence if s.baseline]
-        results = await asyncio.gather(
-            *(self._collect_one(contract, instance, s, "baseline", 0, now) for s in specs)
-        )
-        return {s.id: env for s, env in zip(specs, results, strict=True)}
+        return await self._collect_levels(contract, instance, specs, "baseline", 0, now)
 
     async def _collect_one(
         self,
@@ -87,12 +117,15 @@ class EvidenceCollector:
         run_id: str,
         attempt: int,
         now: datetime,
+        prior: dict[str, EvidenceEnvelope] | None = None,
     ) -> EvidenceEnvelope:
         ev_id = evidence_id_for(run_id, attempt, instance.instance_id, spec.id)
         try:
-            params = self._bind(spec, instance, contract)
+            params = self._bind(spec, instance, contract, prior or {})
         except ProviderError as exc:
-            return self._failure(spec, ev_id, now, exc.code, str(exc), params={})
+            return self._failure(
+                spec, ev_id, now, exc.code, str(exc), params={}, retriable=exc.retriable
+            )
         request = EvidenceRequest(
             provider_id=spec.provider,
             connection_id=spec.connection,
@@ -208,10 +241,41 @@ class EvidenceCollector:
 
     @staticmethod
     def _bind(
-        spec: EvidenceSpec, instance: ContractInstance, contract: ContractTemplate
+        spec: EvidenceSpec,
+        instance: ContractInstance,
+        contract: ContractTemplate,
+        prior: dict[str, EvidenceEnvelope],
     ) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for name, binding in spec.parameters.items():
+            if isinstance(binding, RefBinding) and binding.ref.startswith("evidence."):
+                dep = binding.evidence_ref()
+                assert dep is not None
+                env = prior.get(dep[0])
+                if env is None or not env.usable:
+                    retriable = (
+                        env is None
+                        or env.error is None
+                        or env.error.retriable
+                        or (env.error.code is EvidenceErrorCode.NOT_FOUND)
+                    )
+                    raise ProviderError(
+                        EvidenceErrorCode.INCOMPLETE
+                        if retriable
+                        else EvidenceErrorCode.INVALID_REQUEST,
+                        f"depends on unavailable evidence {dep[0]!r}",
+                        retriable=retriable,
+                    )
+                value: Any = env.data
+                for part in dep[1]:
+                    value = value.get(part) if isinstance(value, dict) else None
+                if value is None or isinstance(value, dict | list | float):
+                    raise ProviderError(
+                        EvidenceErrorCode.SCHEMA_MISMATCH,
+                        f"evidence {binding.ref} is not a usable scalar",
+                    )
+                out[name] = value
+                continue
             if isinstance(binding, RefBinding):
                 root, _, rest = binding.ref.partition(".")
                 if root == "inputs":
