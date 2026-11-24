@@ -24,6 +24,23 @@ class AIConfig(StrictModel):
     send_raw_content: bool = False
 
 
+class ApiToken(StrictModel):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_.-]*$")
+    role: str = Field(pattern=r"^(agent|intent_authority|admin)$")
+    token: str = Field(pattern=r"^env:[A-Z][A-Z0-9_]*$")
+    namespaces: list[str] = Field(default_factory=lambda: ["default"])
+
+
+class ApiConfig(StrictModel):
+    host: str = "127.0.0.1"
+    port: int = Field(default=8787, ge=1, le=65535)
+    tokens: list[ApiToken] = Field(default_factory=list)
+    #: Same-host development only: requests without a token act with this role (never admin).
+    allow_unauthenticated_local: bool = False
+    unauthenticated_role: str = Field(default="agent", pattern=r"^(agent|intent_authority)$")
+    max_body_bytes: int = Field(default=1_048_576, ge=1024, le=16_777_216)
+
+
 class Config(StrictModel):
     store: str = ".basecognition/basecognition.db"
     #: Extra directories of locally authored contracts (loaded as drafts unless approved).
@@ -32,6 +49,7 @@ class Config(StrictModel):
     connections: list[ConnectionConfig] = Field(default_factory=list)
     webhook_sources: list[WebhookSource] = Field(default_factory=list)
     ai: AIConfig = AIConfig()
+    api: ApiConfig = ApiConfig()
     store_original_request: bool = False
 
 

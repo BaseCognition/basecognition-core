@@ -365,6 +365,33 @@ def worker_run(
         typer.echo("stopped")
 
 
+@app.command()
+def serve(
+    config: ConfigOpt = None,
+    host: Annotated[str | None, typer.Option(help="Bind address (default from config)")] = None,
+    port: Annotated[int | None, typer.Option()] = None,
+) -> None:
+    """Run the local REST API (loopback by default; remote binding requires API tokens)."""
+    import ipaddress
+
+    import uvicorn
+
+    from basecognition.api.app import create_app
+
+    cfg = load_config(config)
+    bind = host or cfg.api.host
+    try:
+        loopback = ipaddress.ip_address(bind).is_loopback
+    except ValueError:
+        loopback = bind == "localhost"
+    if not loopback and not cfg.api.tokens:
+        _fail("refusing to bind a non-loopback address without API tokens configured")
+    if not loopback and cfg.api.allow_unauthenticated_local:
+        _fail("allow_unauthenticated_local is only permitted on loopback")
+    svc = _service(config)
+    uvicorn.run(create_app(svc, cfg.api), host=bind, port=port or cfg.api.port, log_level="warning")
+
+
 # ------------------------------------------------------------------ demos
 
 
