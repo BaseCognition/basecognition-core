@@ -44,6 +44,9 @@ from basecognition.receipts.generator import (
 )
 from basecognition.runtime.scheduling import next_attempt_at
 from basecognition.security.roles import LOCAL_ADMIN, AuthorizationError, Principal
+from basecognition.security.webhooks import WebhookRejected, WebhookSource
+from basecognition.security.webhooks import event_row as webhook_event_row
+from basecognition.security.webhooks import verify as verify_webhook
 from basecognition.storage.sqlite import SQLiteStore
 
 Clock = Callable[[], datetime]
@@ -105,12 +108,14 @@ class VerificationService:
         *,
         clock: Clock = utcnow,
         id_factory: Callable[[str], str] = _new_id,
+        webhook_sources: dict[str, WebhookSource] | None = None,
     ) -> None:
         self.store = store
         self.registry = registry
         self.collector = collector
         self.clock = clock
         self.new_id = id_factory
+        self.webhook_sources = webhook_sources or {}
 
     # ================================================================ tasks
 
@@ -368,6 +373,24 @@ class VerificationService:
             task.task_id, ev.origin, ev.event_id, ev.received_at, ev.model_dump(mode="json")
         )
         return ev, inserted
+
+    def ingest_webhook(
+        self, source_id: str, headers: dict[str, str], body: bytes
+    ) -> tuple[str, bool]:
+        """Authenticate and store a webhook event. Returns (event_id, inserted).
+
+        Raises ``WebhookRejected`` for unsigned, mis-signed, stale or malformed deliveries.
+        """
+        source = self.webhook_sources.get(source_id)
+        if source is None:
+            raise WebhookRejected("unknown webhook source")
+        secret = self.collector.secrets.resolve(source.secret)
+        if not secret:
+            raise WebhookRejected("webhook secret not configured")
+        now = self.clock()
+        payload = verify_webhook(source, secret, headers, body, now)
+        row = webhook_event_row(source, payload, body, now)
+        return row["event_id"], self.store.insert_webhook_event(row)
 
     def events(self, task_id: str) -> list[ToolEvent]:
         return [ToolEvent.model_validate(e) for e in self.store.list_events(task_id)]

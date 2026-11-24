@@ -512,6 +512,60 @@ class SQLiteStore:
             for r in rows
         ]
 
+    # ------------------------------------------------------------------ webhooks
+
+    def insert_webhook_event(self, row: dict[str, Any]) -> bool:
+        """Insert an authenticated event; replays of the same (source, event_id) are ignored."""
+        with self.transaction() as c:
+            exists = c.execute(
+                "SELECT 1 FROM webhook_events WHERE source_id=? AND event_id=?",
+                (row["source_id"], row["event_id"]),
+            ).fetchone()
+            if exists:
+                return False
+            c.execute(
+                "INSERT INTO webhook_events(source_id, event_id, namespace, event_type,"
+                " event_time, task_key, received_at, authenticated, fields_json, body_digest)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    row["source_id"],
+                    row["event_id"],
+                    row["namespace"],
+                    row["event_type"],
+                    row["event_time"],
+                    row["task_key"],
+                    row["received_at"],
+                    1 if row["authenticated"] else 0,
+                    _json(row["fields"]),
+                    row["body_digest"],
+                ),
+            )
+            return True
+
+    def find_webhook_events(
+        self, source_id: str, event_type: str, task_key: str | None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT event_id, event_type, event_time, task_key, received_at, authenticated,"
+            " fields_json, namespace FROM webhook_events WHERE source_id=? AND event_type=?"
+            " AND authenticated=1 AND (? IS NULL OR task_key=?)"
+            " ORDER BY COALESCE(event_time, received_at), event_id LIMIT ?",
+            (source_id, event_type, task_key, task_key, limit),
+        )
+        return [
+            {
+                "event_id": r[0],
+                "event_type": r[1],
+                "event_time": r[2],
+                "task_key": r[3],
+                "received_at": r[4],
+                "authenticated": bool(r[5]),
+                "fields": json.loads(r[6]),
+                "namespace": r[7],
+            }
+            for r in rows
+        ]
+
     # ------------------------------------------------------------------ receipts
 
     def insert_receipt(self, receipt: dict[str, Any]) -> None:

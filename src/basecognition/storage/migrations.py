@@ -136,4 +136,23 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        3,
+        """
+        CREATE TABLE webhook_events (
+            source_id TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            namespace TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            event_time TEXT,
+            task_key TEXT,
+            received_at TEXT NOT NULL,
+            authenticated INTEGER NOT NULL,
+            fields_json TEXT NOT NULL,
+            body_digest TEXT NOT NULL,
+            PRIMARY KEY (source_id, event_id)
+        );
+        CREATE INDEX idx_webhook_lookup ON webhook_events(source_id, event_type, task_key);
+        """,
+    ),
 ]

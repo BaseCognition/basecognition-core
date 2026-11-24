@@ -14,6 +14,8 @@ from basecognition.evidence.provider import ProviderRegistry
 from basecognition.fixtures import FixtureTransports
 from basecognition.models.common import ContractStatus, utcnow
 from basecognition.providers.generic.command import CIProvider
+from basecognition.providers.generic.events import EventsProvider
+from basecognition.providers.generic.rest import RestProvider
 from basecognition.providers.integrations.github import GitHubProvider
 from basecognition.providers.integrations.postgres import PostgresProvider
 from basecognition.providers.integrations.stripe import StripeProvider
@@ -29,8 +31,11 @@ def bundled_registry_path() -> Path:
     return Path(__file__).resolve().parents[2] / "registry"
 
 
-def default_providers() -> ProviderRegistry:
+def default_providers(store: SQLiteStore | None = None) -> ProviderRegistry:
     providers = ProviderRegistry()
+    providers.register(RestProvider())
+    if store is not None:
+        providers.register(EventsProvider(store))
     providers.register(StripeProvider())
     providers.register(PostgresProvider())
     providers.register(GitHubProvider())
@@ -60,9 +65,16 @@ def build_service(
                     contract, status=ContractStatus.DRAFT, source=f"local:{path}", now=clock()
                 )
     collector = EvidenceCollector(
-        providers or default_providers(),
+        providers or default_providers(store),
         {c.connection_id: c for c in config.connections},
         secrets or SecretResolver(),
         transports or FixtureTransports(),
     )
-    return VerificationService(store, registry, collector, clock=clock, id_factory=id_factory)
+    return VerificationService(
+        store,
+        registry,
+        collector,
+        clock=clock,
+        id_factory=id_factory,
+        webhook_sources={w.source_id: w for w in config.webhook_sources},
+    )

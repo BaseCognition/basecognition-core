@@ -11,6 +11,7 @@ from pydantic import Field
 from basecognition.contracts.loader import ContractLoadError, parse_document
 from basecognition.evidence.provider import ConnectionConfig
 from basecognition.models.common import StrictModel
+from basecognition.security.webhooks import WebhookSource
 
 DEFAULT_CONFIG_NAME = "basecognition.yaml"
 
@@ -29,6 +30,7 @@ class Config(StrictModel):
     contract_paths: list[str] = Field(default_factory=list)
     load_bundled_contracts: bool = True
     connections: list[ConnectionConfig] = Field(default_factory=list)
+    webhook_sources: list[WebhookSource] = Field(default_factory=list)
     ai: AIConfig = AIConfig()
     store_original_request: bool = False
 
