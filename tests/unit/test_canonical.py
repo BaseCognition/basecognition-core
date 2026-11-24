@@ -21,7 +21,7 @@ def test_timestamps_normalized_to_utc_z() -> None:
     )
 
 
-@pytest.mark.parametrize("bad", [float("nan"), float("inf"), Decimal("NaN"), datetime(2026, 1, 1)])  # noqa: DTZ001
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), Decimal("NaN"), datetime(2026, 1, 1)])
 def test_rejects_non_canonicalizable(bad: object) -> None:
     with pytest.raises(CanonicalizationError):
         canonical_bytes({"x": bad})

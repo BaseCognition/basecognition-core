@@ -135,7 +135,7 @@ def test_floats_rejected_in_activation() -> None:
 
 def test_naive_datetime_rejected() -> None:
     with pytest.raises(ActivationError):
-        to_cel({"t": datetime(2026, 1, 1)})  # noqa: DTZ001
+        to_cel({"t": datetime(2026, 1, 1)})
 
 
 def test_evaluation_is_deterministic() -> None:
