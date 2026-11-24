@@ -1,0 +1,18 @@
+contract: gmail.email_sent@1.0.0
+intent: {task_key: tk6, sender: agent@example.test, recipients: [customer@example.test], subject: "Your replacement is on the way", body_digest: "sha256:185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969", requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: gmail.send_message, result_hint: {message_id: msg_sent_1}}
+fixtures:
+  gmail:
+    messages:
+      - {id: msg_sent_1, labels: [SENT], internal_date_ms: "2026-11-24T12:00:30Z", body: "Hello", headers: {From: "Support Agent <agent@example.test>", To: "customer@example.test", Subject: "Your replacement is on the way", X-BaseCognition-Task: tk6}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_recipient: {expected: FAILED, patch: {gmail.messages.0.headers.To: "someone-else@example.test"}}
+  negative_extra_recipient: {expected: FAILED, patch: {gmail.messages.0.headers.To: "customer@example.test, leak@example.test"}}
+  negative_not_sent_only_draft: {expected: FAILED, patch: {gmail.messages.0.labels: [DRAFT]}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {gmail.failure: 503}}
+  stale_old_message: {expected: INCONCLUSIVE, patch: {gmail.messages.0.internal_date_ms: "2026-11-01T00:00:00Z"}}
+  wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {gmail.messages.0.headers.X-BaseCognition-Task: other}}
+  wrong_identity_other_mailbox: {expected: INCONCLUSIVE, patch: {gmail.mailbox: intruder@example.test}}
+  negative_body_not_approved: {expected: FAILED, patch: {gmail.messages.0.body: "Hello, here is a coupon"}}
+  positive_without_digest: {expected: VERIFIED, intent_patch: {body_digest: __delete__}}

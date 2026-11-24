@@ -1,0 +1,20 @@
+contract: github.regression_tests_passed@1.0.0
+intent: {repo: acme/app, task_key: tk-gh4, suite: regression, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: github.create_pull_request, result_hint: {pr_number: 15}}
+fixtures:
+  github:
+    pulls:
+      - {repo: acme/app, number: 15, head_sha: "2222222222222222222222222222222222222222", head_ref: agent/z, base_ref: main, created_at: "2026-11-24T12:00:10Z", body: "BaseCognition-Task: tk-gh4"}
+  ci:
+    required_tests: ["t.reg::test_a", "t.reg::test_b"]
+    reports:
+      "2222222222222222222222222222222222222222": '<testsuites><testsuite name="regression"><properties><property name="commit_sha" value="2222222222222222222222222222222222222222"/></properties><testcase classname="t.reg" name="test_a"></testcase><testcase classname="t.reg" name="test_b"></testcase></testsuite></testsuites>'
+cases:
+  positive: {expected: VERIFIED}
+  negative_failed_test: {expected: FAILED, patch: {ci.reports.2222222222222222222222222222222222222222: '<testsuites><testsuite name="regression"><properties><property name="commit_sha" value="2222222222222222222222222222222222222222"/></properties><testcase classname="t.reg" name="test_a"></testcase><testcase classname="t.reg" name="test_b"><failure/></testcase></testsuite></testsuites>'}}
+  negative_protected_test_removed: {expected: FAILED, patch: {ci.reports.2222222222222222222222222222222222222222: '<testsuites><testsuite name="regression"><properties><property name="commit_sha" value="2222222222222222222222222222222222222222"/></properties><testcase classname="t.reg" name="test_a"></testcase></testsuite></testsuites>'}}
+  negative_skipped_protected_test: {expected: FAILED, patch: {ci.reports.2222222222222222222222222222222222222222: '<testsuites><testsuite name="regression"><properties><property name="commit_sha" value="2222222222222222222222222222222222222222"/></properties><testcase classname="t.reg" name="test_a"><skipped/></testcase><testcase classname="t.reg" name="test_b"></testcase></testsuite></testsuites>'}}
+  stale_report_for_other_sha: {expected: INCONCLUSIVE, final: true, patch: {ci.reports.2222222222222222222222222222222222222222: '<testsuites><testsuite name="regression"><properties><property name="commit_sha" value="1111111111111111111111111111111111111111"/></properties><testcase classname="t.reg" name="test_a"></testcase><testcase classname="t.reg" name="test_b"></testcase></testsuite></testsuites>'}}
+  unavailable_no_report_yet: {expected: PENDING, patch: {ci.reports: {}}}
+  unavailable_no_report_final: {expected: INCONCLUSIVE, final: true, patch: {ci.reports: {}}}
+  wrong_identity_unmarked_pr: {expected: INCONCLUSIVE, patch: {github.pulls.0.body: ""}}

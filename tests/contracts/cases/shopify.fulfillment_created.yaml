@@ -1,0 +1,13 @@
+contract: shopify.fulfillment_created@1.0.0
+intent: {order_id: "4002", expected_items: {SKU-LAMP: 1}, accepted_statuses: [success, open], requested_at: "2026-11-24T12:00:00Z"}
+fixtures:
+  shopify:
+    orders:
+      - {id: "gid://shopify/Order/4002", created_at: "2026-11-24T12:00:40Z", total: "0.00", customer_id: "gid://shopify/Customer/7", items: {SKU-LAMP: 1}, fulfillments: [{id: "gid://shopify/Fulfillment/1", status: SUCCESS, created_at: "2026-11-24T12:01:00Z", items: {SKU-LAMP: 1}}]}
+cases:
+  positive: {expected: VERIFIED}
+  negative_cancelled_fulfillment: {expected: FAILED, patch: {shopify.orders.0.fulfillments.0.status: CANCELLED}}
+  pending_none_yet: {expected: PENDING, patch: {shopify.orders.0.fulfillments: []}}
+  negative_none_by_deadline: {expected: FAILED, evaluate_after: 49h, patch: {shopify.orders.0.fulfillments: []}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {shopify.failure: 503}}
+  stale_old_fulfillment: {expected: FAILED, patch: {shopify.orders.0.fulfillments.0.created_at: "2026-11-20T00:00:00Z"}}

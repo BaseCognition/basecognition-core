@@ -1,0 +1,28 @@
+schema_version: 1
+id: zendesk.ticket_closed
+version: 1.0.0
+claim_type: state_holds
+description: Verify the task-linked ticket is in one of the explicitly accepted closed/solved statuses.
+inputs:
+  ticket_id: {type: string, pattern: "^[0-9]+$"}
+  task_key: {type: string}
+  accepted_statuses: {type: string_list}
+evidence:
+  - id: ticket
+    provider: zendesk
+    connection: support_read
+    operation: get_ticket
+    parameters: {ticket_id: {ref: inputs.ticket_id}}
+    correlation: task_bound
+assertions:
+  - id: status_accepted
+    scope: intent
+    requires: [ticket]
+    expression: evidence.ticket.status in inputs.accepted_statuses
+    observe: evidence.ticket.status
+correlation: {require_task_link: true, task_key: {ref: inputs.task_key}}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: zendesk, operation: solve_ticket}
+limitations:
+  - A solved or closed ticket is not proof that the customer's issue is resolved.

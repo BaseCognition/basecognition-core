@@ -1,0 +1,64 @@
+schema_version: 1
+id: shopify.replacement_order_created
+version: 1.0.0
+claim_type: execution_correlated
+description: >-
+  Verify a task-linked replacement order exists, references the original order, is for the
+  same customer, contains exactly the expected items, is not cancelled, and charges no more
+  than the authorized amount.
+inputs:
+  original_order_id: {type: string}
+  order_id: {type: string, origin: action, from_event: result_hint.order_id}
+  task_key: {type: string}
+  expected_items: {type: object, description: "sku -> quantity"}
+  authorized_charge_minor: {type: integer, minimum: 0}
+  requested_at: {type: timestamp}
+evidence:
+  - id: original
+    provider: shopify
+    connection: shop_read
+    operation: get_order
+    parameters: {order_id: {ref: inputs.original_order_id}}
+  - id: replacement
+    provider: shopify
+    connection: shop_read
+    operation: get_order
+    parameters: {order_id: {ref: inputs.order_id}}
+    correlation: task_bound
+    require_complete: true
+assertions:
+  - id: replacement_found
+    scope: action
+    requires: [replacement]
+    expression: evidence.replacement.order_id.endsWith(inputs.order_id)
+  - id: links_original_order
+    scope: intent
+    requires: [replacement, original]
+    expression: '"original_order_id" in evidence.replacement.attributes && evidence.original.order_id.endsWith(evidence.replacement.attributes.original_order_id)'
+  - id: same_customer
+    scope: intent
+    requires: [replacement, original]
+    expression: evidence.replacement.customer_id == evidence.original.customer_id
+  - id: items_match
+    scope: intent
+    requires: [replacement]
+    expression: size(evidence.replacement.items) == size(inputs.expected_items) && inputs.expected_items.all(s, s in evidence.replacement.items && evidence.replacement.items[s] == inputs.expected_items[s])
+    expect: inputs.expected_items
+    observe: evidence.replacement.items
+  - id: charge_within_authorization
+    scope: policy
+    requires: [replacement]
+    expression: evidence.replacement.total_minor <= inputs.authorized_charge_minor
+    expect: inputs.authorized_charge_minor
+    observe: evidence.replacement.total_minor
+  - id: not_cancelled
+    scope: intent
+    requires: [replacement]
+    expression: evidence.replacement.cancelled_at == null
+correlation: {require_task_link: true, task_key: {ref: inputs.task_key}, not_before: {ref: inputs.requested_at}}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: shopify, operation: create_replacement_order}
+limitations:
+  - A replacement order is not proof of shipment or delivery.
+  - Linkage requires the custom attribute original_order_id on the replacement order.

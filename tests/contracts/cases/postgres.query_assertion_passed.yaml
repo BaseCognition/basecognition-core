@@ -1,0 +1,15 @@
+contract: postgres.query_assertion_passed@1.0.0
+intent: {template: open_orders, params: {status: open}, expected_scalar: 2}
+fixtures:
+  postgres:
+    setup:
+      - CREATE TABLE orders (id text PRIMARY KEY, status text)
+      - INSERT INTO orders VALUES ('o1', 'open'), ('o2', 'open'), ('o3', 'closed')
+    options:
+      default: {queries: {open_orders: {sql: "SELECT count(*)::int AS n FROM orders WHERE status = %(status)s", params: {status: string}}}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_count: {expected: FAILED, sql: ["UPDATE orders SET status = 'closed' WHERE id = 'o2'"]}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {postgres.unreachable: true}}
+  wrong_identity_unapproved_template: {expected: INCONCLUSIVE, final: true, intent_patch: {template: drop_everything}}
+  stale_schema_drift: {expected: INCONCLUSIVE, final: true, sql: ["ALTER TABLE orders RENAME COLUMN status TO state"]}

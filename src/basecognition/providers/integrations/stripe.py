@@ -84,6 +84,10 @@ class StripeProvider:
     ) -> EvidenceEnvelope:
         fixture = context.connection.transport is not None
         try:
+            if request.operation_id in ("get_payment_intent", "get_subscription"):
+                async with GuardedHttpClient(context, timeout=request.timeout_seconds) as client:
+                    account = await self._account(client, context)
+                    return await self._object(client, request, context, account, fixture)
             if request.operation_id not in ("find_refund_by_request", "list_refunds_for_request"):
                 raise ProviderError(
                     EvidenceErrorCode.INVALID_REQUEST,

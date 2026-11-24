@@ -1,0 +1,12 @@
+contract: zendesk.ticket_closed@1.0.0
+intent: {ticket_id: "79", task_key: tk3, accepted_statuses: [solved, closed]}
+fixtures:
+  zendesk:
+    tickets:
+      - {id: 79, subject: Return, status: solved, requester_id: 501, tags: [bc-tk3], created_at: "2026-11-20T00:00:00Z", updated_at: "2026-11-24T12:00:40Z"}
+cases:
+  positive: {expected: VERIFIED}
+  negative_still_open: {expected: FAILED, patch: {zendesk.tickets.0.status: open}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {zendesk.failure: 503}}
+  wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {zendesk.tickets.0.tags: []}}
+  stale_schema_drift: {expected: INCONCLUSIVE, patch: {zendesk.tickets.0.status: archived}}

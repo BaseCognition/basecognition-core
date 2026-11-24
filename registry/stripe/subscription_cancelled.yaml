@@ -1,0 +1,31 @@
+schema_version: 1
+id: stripe.subscription_cancelled
+version: 1.0.0
+claim_type: state_transition
+description: Verify the subscription is cancelled now (status canceled) and the cancellation happened after the request.
+inputs:
+  subscription_id: {type: string, pattern: "^sub_[A-Za-z0-9]+$"}
+  requested_at: {type: timestamp}
+evidence:
+  - id: subscription
+    provider: stripe
+    connection: payments_read
+    operation: get_subscription
+    parameters: {subscription_id: {ref: inputs.subscription_id}}
+assertions:
+  - id: status_canceled
+    scope: intent
+    requires: [subscription]
+    expression: evidence.subscription.status == "canceled"
+    observe: evidence.subscription.status
+  - id: canceled_after_request
+    scope: action
+    requires: [subscription]
+    expression: evidence.subscription.canceled_at != null && timestamp(evidence.subscription.canceled_at) >= inputs.requested_at
+    observe: evidence.subscription.canceled_at
+temporal: {deadline_after: 1h, poll_interval: 30s, max_attempts: 120}
+aliases:
+  - {provider: stripe, operation: subscriptions.cancel}
+limitations:
+  - Distinguishes immediate cancellation from a scheduled end; see stripe.subscription_cancellation_scheduled.
+  - Timing shows the cancellation happened after the request, not which actor performed it.

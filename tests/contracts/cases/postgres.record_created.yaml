@@ -1,0 +1,16 @@
+contract: postgres.record_created@1.0.0
+intent: {table: orders, key: o1, request_id: req_1, expected_fields: {status: open, amount_minor: 500}, requested_at: "2026-11-24T12:00:00Z"}
+fixtures:
+  postgres:
+    setup:
+      - CREATE TABLE orders (id text PRIMARY KEY, status text, amount_minor bigint, request_id text, created_at timestamptz)
+      - INSERT INTO orders VALUES ('o1', 'open', 500, 'req_1', '2026-11-24T12:00:30Z')
+    options:
+      default: {tables: {orders: {relation: public.orders, key: id, columns: [id, status, amount_minor], task_key_column: request_id, time_column: created_at, authoritative_absence: true}}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_values: {expected: FAILED, sql: ["UPDATE orders SET amount_minor = 400"]}
+  negative_absent_after_deadline: {expected: FAILED, evaluate_after: 2h, sql: ["DELETE FROM orders"]}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {postgres.unreachable: true}}
+  stale_preexisting_row: {expected: INCONCLUSIVE, sql: ["UPDATE orders SET created_at = '2026-11-01T00:00:00Z'"]}
+  wrong_identity_other_task: {expected: INCONCLUSIVE, sql: ["UPDATE orders SET request_id = 'req_9'"]}

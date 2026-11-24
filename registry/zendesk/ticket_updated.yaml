@@ -1,0 +1,40 @@
+schema_version: 1
+id: zendesk.ticket_updated
+version: 1.0.0
+claim_type: state_transition
+description: Verify required ticket fields now hold the expected values and the audit trail records those changes after the request.
+inputs:
+  ticket_id: {type: string, pattern: "^[0-9]+$"}
+  task_key: {type: string}
+  expected_fields: {type: object}
+  requested_at: {type: timestamp}
+evidence:
+  - id: ticket
+    provider: zendesk
+    connection: support_read
+    operation: get_ticket
+    parameters: {ticket_id: {ref: inputs.ticket_id}}
+    correlation: task_bound
+  - id: audits
+    provider: zendesk
+    connection: support_read
+    operation: list_ticket_audits
+    parameters: {ticket_id: {ref: inputs.ticket_id}}
+    require_complete: true
+assertions:
+  - id: fields_now_match
+    scope: intent
+    requires: [ticket]
+    expression: inputs.expected_fields.all(f, f in evidence.ticket && evidence.ticket[f] == inputs.expected_fields[f])
+  - id: change_audited_after_request
+    scope: action
+    requires: [audits]
+    expression: inputs.expected_fields.all(f, evidence.audits.changes.exists(c, c.field == f && c.value == inputs.expected_fields[f] && timestamp(c.at) >= inputs.requested_at))
+    observe: inputs.expected_fields.filter(f, !evidence.audits.changes.exists(c, c.field == f && c.value == inputs.expected_fields[f] && timestamp(c.at) >= inputs.requested_at))
+correlation: {require_task_link: true, task_key: {ref: inputs.task_key}}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: zendesk, operation: update_ticket}
+limitations:
+  - Only top-level ticket fields named in expected_fields are verified (e.g. status, priority).
+  - The audit trail shows the change happened after the request; it does not prove customer outcome.

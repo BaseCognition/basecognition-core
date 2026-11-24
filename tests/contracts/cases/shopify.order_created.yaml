@@ -1,0 +1,16 @@
+contract: shopify.order_created@1.0.0
+intent: {task_key: tk4, customer_id: "gid://shopify/Customer/1", expected_items: {SKU-A: 2, SKU-B: 1}, currency: usd, expected_total_minor: 4500, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: shopify.create_order, result_hint: {order_id: "gid://shopify/Order/5001"}}
+fixtures:
+  shopify:
+    orders:
+      - {id: "gid://shopify/Order/5001", created_at: "2026-11-24T12:00:30Z", total: "45.00", currency: USD, customer_id: "gid://shopify/Customer/1", items: {SKU-A: 2, SKU-B: 1}, attributes: {bc_task_key: tk4}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_items: {expected: FAILED, patch: {shopify.orders.0.items: {SKU-A: 1, SKU-B: 1}}}
+  negative_extra_item: {expected: FAILED, patch: {shopify.orders.0.items: {SKU-A: 2, SKU-B: 1, SKU-Z: 1}}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {shopify.failure: 503}}
+  stale_preexisting_order: {expected: INCONCLUSIVE, patch: {shopify.orders.0.created_at: "2026-11-01T00:00:00Z"}}
+  wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {shopify.orders.0.attributes: {}}}
+  negative_wrong_total: {expected: FAILED, patch: {shopify.orders.0.total: "50.00"}}
+  positive_without_total: {expected: VERIFIED, intent_patch: {expected_total_minor: __delete__}}

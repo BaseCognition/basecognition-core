@@ -1,0 +1,18 @@
+contract: github.required_checks_passed@1.0.0
+intent: {repo: acme/app, task_key: tk-gh3, required_checks: [ci/build, ci/regression], requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: github.create_pull_request, result_hint: {pr_number: 14}}
+fixtures:
+  github:
+    pulls:
+      - {repo: acme/app, number: 14, head_sha: "2222222222222222222222222222222222222222", head_ref: agent/y, base_ref: main, created_at: "2026-11-24T12:00:10Z", body: "BaseCognition-Task: tk-gh3"}
+    check_runs:
+      - {repo: acme/app, head_sha: "2222222222222222222222222222222222222222", name: ci/build, status: completed, conclusion: success}
+      - {repo: acme/app, head_sha: "2222222222222222222222222222222222222222", name: ci/regression, status: completed, conclusion: success}
+cases:
+  positive: {expected: VERIFIED}
+  negative_failed_check: {expected: FAILED, patch: {github.check_runs.1.conclusion: failure}}
+  pending_check_in_progress: {expected: PENDING, patch: {github.check_runs.1.status: in_progress, github.check_runs.1.conclusion: null}}
+  negative_missing_check_past_deadline: {expected: FAILED, evaluate_after: 3h, patch: {github.check_runs.1.name: other/lint}}
+  stale_green_on_old_sha: {expected: FAILED, evaluate_after: 3h, patch: {github.check_runs.0.head_sha: "1111111111111111111111111111111111111111", github.check_runs.1.head_sha: "1111111111111111111111111111111111111111"}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {github.hidden_repos: [acme/app]}}
+  wrong_identity_unmarked_pr: {expected: INCONCLUSIVE, patch: {github.pulls.0.body: ""}}

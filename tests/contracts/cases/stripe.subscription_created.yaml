@@ -1,0 +1,14 @@
+contract: stripe.subscription_created@1.0.0
+intent: {request_id: req_s, customer_id: cus_1, price_id: price_pro, quantity: 3, accepted_statuses: [active, trialing], requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: stripe.subscriptions.create, result_hint: {subscription_id: sub_1}}
+fixtures:
+  stripe:
+    subscriptions:
+      - {id: sub_1, object: subscription, customer: cus_1, status: active, created: "2026-11-24T12:00:10Z", cancel_at_period_end: false, items: {data: [{price: {id: price_pro}, quantity: 3}]}, metadata: {request_id: req_s}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_quantity: {expected: FAILED, patch: {stripe.subscriptions.0.items.data.0.quantity: 1}}
+  negative_incomplete_status: {expected: FAILED, patch: {stripe.subscriptions.0.status: incomplete}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {stripe.failure: {status: 503}}}
+  stale_preexisting: {expected: INCONCLUSIVE, patch: {stripe.subscriptions.0.created: "2026-01-01T00:00:00Z"}}
+  wrong_identity: {expected: INCONCLUSIVE, patch: {stripe.subscriptions.0.metadata.request_id: req_other}}

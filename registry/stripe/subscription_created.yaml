@@ -1,0 +1,45 @@
+schema_version: 1
+id: stripe.subscription_created
+version: 1.0.0
+claim_type: execution_correlated
+description: Verify a task-linked subscription exists for the right customer, price and quantity in an accepted state.
+inputs:
+  subscription_id: {type: string, pattern: "^sub_[A-Za-z0-9]+$", origin: action, from_event: result_hint.subscription_id}
+  request_id: {type: string}
+  customer_id: {type: string}
+  price_id: {type: string}
+  quantity: {type: integer, minimum: 1}
+  accepted_statuses: {type: string_list}
+  requested_at: {type: timestamp}
+evidence:
+  - id: subscription
+    provider: stripe
+    connection: payments_read
+    operation: get_subscription
+    parameters: {subscription_id: {ref: inputs.subscription_id}}
+    correlation: task_bound
+assertions:
+  - id: subscription_found
+    scope: action
+    requires: [subscription]
+    expression: evidence.subscription.subscription_id == inputs.subscription_id
+  - id: customer_matches
+    scope: intent
+    requires: [subscription]
+    expression: evidence.subscription.customer_id == inputs.customer_id
+  - id: price_and_quantity
+    scope: intent
+    requires: [subscription]
+    expression: evidence.subscription.items.exists(i, i.price_id == inputs.price_id && i.quantity == inputs.quantity) && size(evidence.subscription.items) == 1
+    observe: evidence.subscription.items
+  - id: accepted_status
+    scope: intent
+    requires: [subscription]
+    expression: evidence.subscription.status in inputs.accepted_statuses
+    observe: evidence.subscription.status
+correlation: {require_task_link: true, task_key: {ref: inputs.request_id}, not_before: {ref: inputs.requested_at}}
+temporal: {deadline_after: 1h, poll_interval: 30s, max_attempts: 120}
+aliases:
+  - {provider: stripe, operation: subscriptions.create}
+limitations:
+  - Creation does not imply the first payment succeeded unless 'active' is the only accepted status.

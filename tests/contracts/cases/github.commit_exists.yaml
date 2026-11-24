@@ -1,0 +1,11 @@
+contract: github.commit_exists@1.0.0
+intent: {repo: acme/app, sha: "2222222222222222222222222222222222222222"}
+fixtures:
+  github:
+    commits:
+      - {repo: acme/app, sha: "2222222222222222222222222222222222222222", date: "2026-11-24T11:00:00Z", message: "fix"}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_repo_not_visible: {expected: INCONCLUSIVE, final: true, intent_patch: {repo: acme/other}}
+  unavailable_missing_commit_is_not_absence: {expected: INCONCLUSIVE, final: true, intent_patch: {sha: "1111111111111111111111111111111111111111"}}
+  wrong_identity_short_sha_rejected: {expected: FAILED_REGISTRATION, intent_patch: {sha: "2222222"}}

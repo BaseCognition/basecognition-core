@@ -96,6 +96,8 @@ class AssertionSpec(StrictModel):
     expression: str = Field(min_length=1, max_length=4096)
     #: When true (and the deadline has not passed) the assertion is PENDING rather than evaluated.
     transient_when: str | None = Field(default=None, min_length=1, max_length=4096)
+    #: Required only when all of these (optional) inputs are supplied; otherwise not applicable.
+    applies_if_inputs: list[str] = Field(default_factory=list)
     #: Display-only expressions for the receipt's expected/observed summaries.
     observe: str | None = Field(default=None, min_length=1, max_length=4096)
     expect: str | None = Field(default=None, min_length=1, max_length=4096)
@@ -158,6 +160,12 @@ class ContractTemplate(StrictModel):
         _no_duplicates([a.id for a in self.assertions], "assertion id")
         known_evidence = set(evidence_ids)
         for assertion in self.assertions:
+            for name in assertion.applies_if_inputs:
+                if name not in self.inputs:
+                    raise ValueError(
+                        f"assertion {assertion.id!r} applies_if_inputs references "
+                        f"undeclared input {name!r}"
+                    )
             for req in assertion.requires:
                 if req not in known_evidence:
                     raise ValueError(

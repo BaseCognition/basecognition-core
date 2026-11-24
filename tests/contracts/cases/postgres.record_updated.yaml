@@ -1,0 +1,15 @@
+contract: postgres.record_updated@1.0.0
+intent: {table: orders, key: o1, expected_fields: {status: closed}}
+fixtures:
+  postgres:
+    setup:
+      - CREATE TABLE orders (id text PRIMARY KEY, status text, amount_minor bigint, request_id text, created_at timestamptz)
+      - INSERT INTO orders VALUES ('o1', 'open', 500, 'req_1', '2026-11-20T00:00:00Z')
+    options:
+      default: {tables: {orders: {relation: public.orders, key: id, columns: [id, status, amount_minor]}}}
+cases:
+  positive: {expected: VERIFIED, after_register: [{sql: "UPDATE orders SET status = 'closed'"}]}
+  negative_not_updated: {expected: FAILED}
+  negative_already_in_state_no_change: {expected: FAILED, sql: ["UPDATE orders SET status = 'closed'"]}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {postgres.unreachable: true}}
+  stale_row_missing: {expected: INCONCLUSIVE, final: true, intent_patch: {key: o9}}

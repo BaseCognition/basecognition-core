@@ -1,0 +1,14 @@
+contract: gmail.draft_created@1.0.0
+intent: {task_key: tk7, recipients: [customer@example.test], subject: Draft reply, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: gmail.create_draft, result_hint: {draft_id: r_draft_1}}
+fixtures:
+  gmail:
+    drafts:
+      - {id: r_draft_1, message: {id: msg_draft_1, labels: [DRAFT], internal_date_ms: "2026-11-24T12:00:30Z", body: "Hi", headers: {From: agent@example.test, To: customer@example.test, Subject: Draft reply, X-BaseCognition-Task: tk7}}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_already_sent: {expected: FAILED, patch: {gmail.drafts.0.message.labels: [SENT]}}
+  negative_wrong_subject: {expected: FAILED, patch: {gmail.drafts.0.message.headers.Subject: Other}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {gmail.failure: 500}}
+  wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {gmail.drafts.0.message.headers.X-BaseCognition-Task: nope}}
+  stale_old_draft: {expected: INCONCLUSIVE, patch: {gmail.drafts.0.message.internal_date_ms: "2026-10-01T00:00:00Z"}}

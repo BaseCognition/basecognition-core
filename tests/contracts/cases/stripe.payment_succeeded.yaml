@@ -1,0 +1,17 @@
+contract: stripe.payment_succeeded@1.0.0
+intent: {request_id: req_p, amount_minor: 2500, currency: usd, customer_id: cus_1, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: stripe.payment_intents.create, result_hint: {payment_id: pi_9}}
+fixtures:
+  stripe:
+    payment_intents:
+      - {id: pi_9, object: payment_intent, amount: 2500, amount_received: 2500, currency: usd, status: succeeded, customer: cus_1, created: "2026-11-24T12:00:20Z", metadata: {request_id: req_p}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_amount: {expected: FAILED, patch: {stripe.payment_intents.0.amount: 2000}}
+  negative_failed_payment: {expected: FAILED, patch: {stripe.payment_intents.0.status: canceled}}
+  pending_processing: {expected: PENDING, patch: {stripe.payment_intents.0.status: processing}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {stripe.failure: {status: 500}}}
+  stale_preexisting_payment: {expected: INCONCLUSIVE, patch: {stripe.payment_intents.0.created: "2026-10-01T00:00:00Z"}}
+  wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {stripe.payment_intents.0.metadata.request_id: other}}
+  missing_event_hint: {expected: INCONCLUSIVE, final: true, no_event: true}
+  negative_wrong_customer: {expected: FAILED, patch: {stripe.payment_intents.0.customer: cus_other}}

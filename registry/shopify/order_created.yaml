@@ -1,0 +1,51 @@
+schema_version: 1
+id: shopify.order_created
+version: 1.0.0
+claim_type: execution_correlated
+description: Verify a task-linked order for the right customer with exactly the expected items, currency and (optionally) total.
+inputs:
+  order_id: {type: string, origin: action, from_event: result_hint.order_id}
+  task_key: {type: string}
+  customer_id: {type: string}
+  expected_items: {type: object, description: "sku -> quantity"}
+  currency: {type: string, pattern: "^[a-z]{3}$"}
+  expected_total_minor: {type: integer, required: false}
+  requested_at: {type: timestamp}
+evidence:
+  - id: order
+    provider: shopify
+    connection: shop_read
+    operation: get_order
+    parameters: {order_id: {ref: inputs.order_id}}
+    correlation: task_bound
+    require_complete: true
+assertions:
+  - id: order_found
+    scope: action
+    requires: [order]
+    expression: evidence.order.order_id.endsWith(inputs.order_id)
+  - id: customer_matches
+    scope: intent
+    requires: [order]
+    expression: evidence.order.customer_id == inputs.customer_id
+  - id: items_match
+    scope: intent
+    requires: [order]
+    expression: size(evidence.order.items) == size(inputs.expected_items) && inputs.expected_items.all(s, s in evidence.order.items && evidence.order.items[s] == inputs.expected_items[s])
+    expect: inputs.expected_items
+    observe: evidence.order.items
+  - id: currency_matches
+    scope: intent
+    requires: [order]
+    expression: evidence.order.currency == inputs.currency
+  - id: total_matches
+    scope: intent
+    applies_if_inputs: [expected_total_minor]
+    requires: [order]
+    expression: evidence.order.total_minor == inputs.expected_total_minor
+correlation: {require_task_link: true, task_key: {ref: inputs.task_key}, not_before: {ref: inputs.requested_at}}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: shopify, operation: create_order}
+limitations:
+  - Order creation is not payment capture, fulfillment or delivery.

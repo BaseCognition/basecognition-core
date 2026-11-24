@@ -1,0 +1,13 @@
+contract: gmail.message_label_applied@1.0.0
+intent: {message_id: msg_in_1, label_id: Label_Refunds}
+fixtures:
+  gmail:
+    messages:
+      - {id: msg_in_1, labels: [INBOX], internal_date_ms: "2026-11-20T00:00:00Z", body: "x", headers: {From: c@example.test, To: agent@example.test, Subject: Refund}}
+cases:
+  positive: {expected: VERIFIED, after_register: [{patch: {gmail.msg_in_1.labels: [INBOX, Label_Refunds]}}]}
+  negative_label_missing: {expected: FAILED}
+  negative_already_labelled_before: {expected: FAILED, patch: {gmail.messages.0.labels: [INBOX, Label_Refunds]}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {gmail.failure: 503}}
+  wrong_identity_other_mailbox: {expected: INCONCLUSIVE, patch: {gmail.mailbox: other@example.test}}
+  stale_unknown_message: {expected: INCONCLUSIVE, final: true, intent_patch: {message_id: msg_missing_9}}

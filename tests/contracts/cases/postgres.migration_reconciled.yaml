@@ -1,0 +1,19 @@
+contract: postgres.migration_reconciled@1.0.0
+intent: {source_snapshot: src, target_snapshot: tgt, watermark: "2026-11-24T11:00:00Z"}
+scopes: [intent]
+fixtures:
+  postgres:
+    setup:
+      - CREATE TABLE src_c (id int PRIMARY KEY, email text, bal bigint, updated_at timestamptz)
+      - CREATE TABLE tgt_c (id int, email text, bal bigint, updated_at timestamptz)
+      - INSERT INTO src_c VALUES (1,'a@x',10,'2026-11-20T00:00:00Z'),(2,'b@x',20,'2026-11-21T00:00:00Z'),(3,'c@x',30,'2026-11-24T11:30:00Z')
+      - INSERT INTO tgt_c SELECT * FROM src_c
+    options:
+      default: {snapshots: {src: {relation: public.src_c, key: id, columns: [id, email, bal], watermark_column: updated_at, required_non_null: [email], sum_columns: [bal]}, tgt: {relation: public.tgt_c, key: id, columns: [id, email, bal], watermark_column: updated_at, required_non_null: [email], sum_columns: [bal]}}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_missing_row: {expected: FAILED, sql: ["DELETE FROM tgt_c WHERE id = 2"]}
+  negative_same_count_wrong_value: {expected: FAILED, sql: ["UPDATE tgt_c SET email = 'z@x' WHERE id = 1"]}
+  negative_null_violation: {expected: FAILED, sql: ["UPDATE tgt_c SET email = NULL WHERE id = 1"]}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {postgres.unreachable: true}}
+  stale_unknown_watermark: {expected: INCONCLUSIVE, final: true, intent_patch: {watermark: __delete__}}

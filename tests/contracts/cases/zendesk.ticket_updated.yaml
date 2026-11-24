@@ -1,0 +1,17 @@
+contract: zendesk.ticket_updated@1.0.0
+intent: {ticket_id: "78", task_key: tk2, expected_fields: {status: pending, priority: high}, requested_at: "2026-11-24T12:00:00Z"}
+fixtures:
+  zendesk:
+    tickets:
+      - {id: 78, subject: Billing, status: pending, priority: high, requester_id: 501, tags: [], external_id: tk2, created_at: "2026-11-20T00:00:00Z", updated_at: "2026-11-24T12:00:40Z"}
+    audits:
+      "78":
+        - {id: 1, created_at: "2026-11-20T00:00:00Z", author_id: 1, events: [{type: Create, field_name: status, value: new}]}
+        - {id: 2, created_at: "2026-11-24T12:00:40Z", author_id: 9, events: [{type: Change, field_name: status, value: pending, previous_value: open}]}
+        - {id: 3, created_at: "2026-11-24T12:00:41Z", author_id: 9, events: [{type: Change, field_name: priority, value: high, previous_value: normal}]}
+cases:
+  positive: {expected: VERIFIED}
+  negative_field_not_updated: {expected: FAILED, patch: {zendesk.tickets.0.priority: normal}}
+  negative_change_before_request: {expected: FAILED, patch: {zendesk.audits.78.2.created_at: "2026-11-23T00:00:00Z"}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {zendesk.failure: 500}}
+  wrong_identity_other_task: {expected: INCONCLUSIVE, patch: {zendesk.tickets.0.external_id: tk_other}}

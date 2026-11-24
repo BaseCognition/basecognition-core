@@ -1,0 +1,39 @@
+schema_version: 1
+id: zendesk.ticket_created
+version: 1.0.0
+claim_type: execution_correlated
+description: Verify a task-linked ticket exists with the expected requester and tags.
+inputs:
+  ticket_id: {type: string, pattern: "^[0-9]+$", origin: action, from_event: result_hint.ticket_id}
+  task_key: {type: string}
+  requester_id: {type: string}
+  expected_tags: {type: string_list}
+  requested_at: {type: timestamp}
+evidence:
+  - id: ticket
+    provider: zendesk
+    connection: support_read
+    operation: get_ticket
+    parameters: {ticket_id: {ref: inputs.ticket_id}}
+    correlation: task_bound
+assertions:
+  - id: ticket_found
+    scope: action
+    requires: [ticket]
+    expression: evidence.ticket.ticket_id == inputs.ticket_id
+  - id: requester_matches
+    scope: intent
+    requires: [ticket]
+    expression: evidence.ticket.requester_id == inputs.requester_id
+  - id: expected_tags_present
+    scope: intent
+    requires: [ticket]
+    expression: inputs.expected_tags.all(t, t in evidence.ticket.tags)
+    observe: inputs.expected_tags.filter(t, !(t in evidence.ticket.tags))
+correlation: {require_task_link: true, task_key: {ref: inputs.task_key}, not_before: {ref: inputs.requested_at}}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: zendesk, operation: create_ticket}
+limitations:
+  - Ticket creation is not resolution of the customer's issue.
+  - Correlation requires external_id or tag bc-<task key> on the ticket.

@@ -1,0 +1,29 @@
+schema_version: 1
+id: shopify.fulfillment_created
+version: 1.0.0
+claim_type: state_transition
+description: Verify a fulfillment created after the request covers the expected items with an accepted status.
+inputs:
+  order_id: {type: string}
+  expected_items: {type: object}
+  accepted_statuses: {type: string_list}
+  requested_at: {type: timestamp}
+evidence:
+  - id: fulfillments
+    provider: shopify
+    connection: shop_read
+    operation: list_fulfillments
+    parameters: {order_id: {ref: inputs.order_id}}
+    require_complete: true
+assertions:
+  - id: fulfillment_covers_items
+    scope: intent
+    requires: [fulfillments]
+    expression: evidence.fulfillments.records.exists(f, f.status in inputs.accepted_statuses && timestamp(f.created_at) >= inputs.requested_at && inputs.expected_items.all(s, s in f.items && f.items[s] >= inputs.expected_items[s]))
+    transient_when: size(evidence.fulfillments.records) == 0
+    observe: evidence.fulfillments.records.map(f, f.status)
+temporal: {deadline_after: 48h, poll_interval: 10m, max_attempts: 300, transient_at_deadline: fail}
+aliases:
+  - {provider: shopify, operation: create_fulfillment}
+limitations:
+  - A fulfillment record is not proof the package reached the recipient.

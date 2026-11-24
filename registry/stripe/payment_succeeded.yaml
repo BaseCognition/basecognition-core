@@ -1,0 +1,49 @@
+schema_version: 1
+id: stripe.payment_succeeded
+version: 1.0.0
+claim_type: execution_correlated
+description: Verify a task-linked PaymentIntent for the expected amount and currency reached succeeded.
+inputs:
+  payment_id: {type: string, pattern: "^pi_[A-Za-z0-9]+$", origin: action, from_event: result_hint.payment_id}
+  request_id: {type: string}
+  amount_minor: {type: integer, minimum: 1}
+  currency: {type: string, pattern: "^[a-z]{3}$"}
+  customer_id: {type: string, required: false}
+  requested_at: {type: timestamp}
+evidence:
+  - id: payment
+    provider: stripe
+    connection: payments_read
+    operation: get_payment_intent
+    parameters: {payment_id: {ref: inputs.payment_id}}
+    correlation: task_bound
+assertions:
+  - id: payment_found
+    scope: action
+    requires: [payment]
+    expression: evidence.payment.payment_id == inputs.payment_id
+  - id: amount_matches
+    scope: intent
+    requires: [payment]
+    expression: evidence.payment.amount_minor == inputs.amount_minor
+  - id: currency_matches
+    scope: intent
+    requires: [payment]
+    expression: evidence.payment.currency == inputs.currency
+  - id: succeeded
+    scope: intent
+    requires: [payment]
+    expression: evidence.payment.status == "succeeded"
+    transient_when: evidence.payment.status in ["processing", "requires_action", "requires_confirmation", "requires_capture"]
+  - id: customer_matches
+    scope: intent
+    applies_if_inputs: [customer_id]
+    requires: [payment]
+    expression: evidence.payment.customer_id == inputs.customer_id
+correlation: {require_task_link: true, task_key: {ref: inputs.request_id}, not_before: {ref: inputs.requested_at}}
+temporal: {deadline_after: 1h, poll_interval: 15s, max_attempts: 240}
+aliases:
+  - {provider: stripe, operation: payment_intents.create}
+limitations:
+  - Processor success is not final bank settlement or a guarantee against disputes.
+  - Correlation requires metadata.request_id on the PaymentIntent.

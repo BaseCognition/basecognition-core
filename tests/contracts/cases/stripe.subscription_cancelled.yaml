@@ -1,0 +1,13 @@
+contract: stripe.subscription_cancelled@1.0.0
+intent: {subscription_id: sub_2, requested_at: "2026-11-24T12:00:00Z"}
+fixtures:
+  stripe:
+    subscriptions:
+      - {id: sub_2, object: subscription, customer: cus_1, status: canceled, created: "2026-01-01T00:00:00Z", canceled_at: "2026-11-24T12:00:40Z", items: {data: [{price: {id: price_pro}, quantity: 1}]}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_still_active: {expected: FAILED, patch: {stripe.subscriptions.0.status: active, stripe.subscriptions.0.canceled_at: null}}
+  negative_only_scheduled: {expected: FAILED, patch: {stripe.subscriptions.0.status: active, stripe.subscriptions.0.canceled_at: null, stripe.subscriptions.0.cancel_at_period_end: true}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {stripe.failure: {status: 503}}}
+  stale_cancelled_before_request: {expected: FAILED, patch: {stripe.subscriptions.0.canceled_at: "2026-11-01T00:00:00Z"}}
+  wrong_identity_unknown_subscription: {expected: INCONCLUSIVE, final: true, intent_patch: {subscription_id: sub_missing}}

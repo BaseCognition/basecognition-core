@@ -1,0 +1,14 @@
+contract: stripe.refund_completed@1.0.0
+intent: {payment_id: pi_1, request_id: req_1, requested_amount_minor: 10000, currency: usd, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: stripe.refund, arguments: {payment_id: pi_1, amount_minor: 10000}, result_hint: {refund_id: re_1}}
+fixtures:
+  stripe:
+    refunds:
+      - {id: re_1, object: refund, amount: 10000, currency: usd, status: succeeded, created: "2026-11-24T12:00:30Z", payment_intent: pi_1, metadata: {request_id: req_1}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_amount: {expected: FAILED, patch: {stripe.refunds.0.amount: 5000}, event_patch: {arguments.amount_minor: 5000}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {stripe.failure: {status: 503}}}
+  stale_old_refund: {expected: FAILED, evaluate_after: 25h, patch: {stripe.refunds.0.created: "2026-10-01T00:00:00Z"}}
+  wrong_identity_other_request: {expected: INCONCLUSIVE, final: true, patch: {stripe.refunds.0.metadata.request_id: __delete__}}
+  pending: {expected: PENDING, patch: {stripe.refunds.0.status: pending}}

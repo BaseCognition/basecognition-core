@@ -1,0 +1,36 @@
+schema_version: 1
+id: gmail.message_label_applied
+version: 1.0.0
+claim_type: state_transition
+description: Verify a label is now applied to the message and was not applied in the baseline captured before execution.
+inputs:
+  message_id: {type: string}
+  label_id: {type: string}
+evidence:
+  - id: before
+    provider: gmail
+    connection: mail_read
+    operation: get_message
+    parameters: {message_id: {ref: inputs.message_id}}
+    baseline: true
+  - id: message
+    provider: gmail
+    connection: mail_read
+    operation: get_message
+    parameters: {message_id: {ref: inputs.message_id}}
+    correlation: resource_bound
+assertions:
+  - id: label_present
+    scope: intent
+    requires: [message]
+    expression: inputs.label_id in evidence.message.labels
+    observe: evidence.message.labels
+  - id: label_newly_applied
+    scope: action
+    requires: [message]
+    expression: '!(inputs.label_id in baseline.before.labels) && inputs.label_id in evidence.message.labels'
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: gmail, operation: modify_labels}
+limitations:
+  - A label is not proof of correct semantic categorization.

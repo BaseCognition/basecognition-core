@@ -1,0 +1,15 @@
+contract: github.pr_merged@1.0.0
+intent: {repo: acme/app, task_key: tk-gh2, expected_base: main, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: github.merge_pull_request, result_hint: {pr_number: 13}}
+fixtures:
+  github:
+    pulls:
+      - {repo: acme/app, number: 13, head_sha: "2222222222222222222222222222222222222222", head_ref: agent/x, base_ref: main, state: closed, merged: true, merged_at: "2026-11-24T12:00:50Z", merge_commit_sha: "1111111111111111111111111111111111111111", created_at: "2026-11-24T12:00:10Z", body: "BaseCognition-Task: tk-gh2"}
+cases:
+  positive: {expected: VERIFIED}
+  pending_still_open: {expected: PENDING, patch: {github.pulls.0.state: open, github.pulls.0.merged: false, github.pulls.0.merge_commit_sha: null}}
+  negative_open_past_deadline: {expected: FAILED, evaluate_after: 25h, patch: {github.pulls.0.state: open, github.pulls.0.merged: false, github.pulls.0.merge_commit_sha: null}}
+  negative_closed_without_merge: {expected: FAILED, patch: {github.pulls.0.merged: false, github.pulls.0.merge_commit_sha: null}}
+  negative_wrong_base: {expected: FAILED, patch: {github.pulls.0.base_ref: develop}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {github.hidden_repos: [acme/app]}}
+  wrong_identity_unmarked: {expected: INCONCLUSIVE, patch: {github.pulls.0.body: ""}}

@@ -1,0 +1,14 @@
+contract: zendesk.ticket_created@1.0.0
+intent: {task_key: tk1, requester_id: "501", expected_tags: [replacement], requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: zendesk.create_ticket, result_hint: {ticket_id: "77"}}
+fixtures:
+  zendesk:
+    tickets:
+      - {id: 77, subject: Package missing, status: open, requester_id: 501, tags: [replacement, bc-tk1], external_id: null, created_at: "2026-11-24T12:00:20Z", updated_at: "2026-11-24T12:00:20Z"}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_requester: {expected: FAILED, patch: {zendesk.tickets.0.requester_id: 999}}
+  negative_missing_tag: {expected: FAILED, patch: {zendesk.tickets.0.tags: [bc-tk1]}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {zendesk.failure: 503}}
+  stale_preexisting_ticket: {expected: INCONCLUSIVE, patch: {zendesk.tickets.0.created_at: "2026-11-01T00:00:00Z"}}
+  wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {zendesk.tickets.0.tags: [replacement]}}

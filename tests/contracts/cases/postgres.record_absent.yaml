@@ -1,0 +1,15 @@
+contract: postgres.record_absent@1.0.0
+intent: {table: orders, key: o1}
+fixtures:
+  postgres:
+    setup:
+      - CREATE TABLE orders (id text PRIMARY KEY, status text)
+      - INSERT INTO orders VALUES ('o1', 'open')
+    options:
+      default: {tables: {orders: {relation: public.orders, key: id, columns: [id, status], authoritative_absence: true}}}
+cases:
+  positive: {expected: VERIFIED, after_register: [{sql: "DELETE FROM orders WHERE id = 'o1'"}]}
+  pending_still_present: {expected: PENDING}
+  negative_still_present_after_deadline: {expected: FAILED, evaluate_after: 2h}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {postgres.unreachable: true}}
+  stale_non_authoritative_table: {expected: INCONCLUSIVE, final: true, sql: ["DELETE FROM orders"], patch: {postgres.options.default.tables.orders.authoritative_absence: false}}

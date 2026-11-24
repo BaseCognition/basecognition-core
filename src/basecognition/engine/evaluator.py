@@ -279,12 +279,14 @@ class ContractEvaluator:
         if observe_expr is not None:
             observed = observe_expr.observe(activation)
 
+        applicable = all(instance.pinned_inputs.get(n) is not None for n in a.applies_if_inputs)
+
         def result(verdict: AssertionVerdict, reason: str, message: str = "") -> AssertionResult:
             return AssertionResult(
                 check_id=a.id,
                 outcome_id=instance.outcome_id,
                 scope=a.scope,
-                required=a.required,
+                required=a.required and applicable,
                 verdict=verdict,
                 reason_code=reason,
                 expected=expected,
@@ -293,6 +295,8 @@ class ContractEvaluator:
                 message=message,
             )
 
+        if not applicable:
+            return result(AssertionVerdict.NOT_ASSESSED, "not_applicable_input_absent")
         if a.scope not in requested and a.required:
             # Optional checks are still evaluated (informational; they never change a status).
             return result(AssertionVerdict.NOT_ASSESSED, "out_of_scope")

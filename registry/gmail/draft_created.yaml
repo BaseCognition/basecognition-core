@@ -1,0 +1,38 @@
+schema_version: 1
+id: gmail.draft_created
+version: 1.0.0
+claim_type: execution_correlated
+description: Verify a task-linked draft exists (and was not sent) with the intended recipients and subject.
+inputs:
+  draft_id: {type: string, origin: action, from_event: result_hint.draft_id}
+  task_key: {type: string}
+  recipients: {type: string_list}
+  subject: {type: string}
+  requested_at: {type: timestamp}
+evidence:
+  - id: draft
+    provider: gmail
+    connection: mail_read
+    operation: get_draft
+    parameters: {draft_id: {ref: inputs.draft_id}}
+    correlation: task_bound
+assertions:
+  - id: is_unsent_draft
+    scope: action
+    requires: [draft]
+    expression: '"DRAFT" in evidence.draft.labels && !("SENT" in evidence.draft.labels)'
+    observe: evidence.draft.labels
+  - id: recipients_match
+    scope: intent
+    requires: [draft]
+    expression: size(evidence.draft.to) == size(inputs.recipients) && inputs.recipients.all(r, r in evidence.draft.to)
+  - id: subject_matches
+    scope: intent
+    requires: [draft]
+    expression: evidence.draft.subject == inputs.subject
+correlation: {require_task_link: true, task_key: {ref: inputs.task_key}, not_before: {ref: inputs.requested_at}}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: gmail, operation: create_draft}
+limitations:
+  - A draft is not a sent message.

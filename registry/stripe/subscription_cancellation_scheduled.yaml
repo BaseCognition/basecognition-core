@@ -1,0 +1,34 @@
+schema_version: 1
+id: stripe.subscription_cancellation_scheduled
+version: 1.0.0
+claim_type: state_holds
+description: Verify a cancellation is scheduled (cancel_at_period_end or cancel_at) and has not already taken effect.
+inputs:
+  subscription_id: {type: string, pattern: "^sub_[A-Za-z0-9]+$"}
+  expected_cancel_at: {type: timestamp, required: false}
+evidence:
+  - id: subscription
+    provider: stripe
+    connection: payments_read
+    operation: get_subscription
+    parameters: {subscription_id: {ref: inputs.subscription_id}}
+assertions:
+  - id: cancellation_scheduled
+    scope: intent
+    requires: [subscription]
+    expression: evidence.subscription.cancel_at_period_end == true || evidence.subscription.cancel_at != null
+  - id: still_active_until_then
+    scope: intent
+    requires: [subscription]
+    expression: evidence.subscription.status != "canceled"
+    observe: evidence.subscription.status
+  - id: scheduled_for_expected_time
+    scope: intent
+    applies_if_inputs: [expected_cancel_at]
+    requires: [subscription]
+    expression: (evidence.subscription.cancel_at != null && timestamp(evidence.subscription.cancel_at) == inputs.expected_cancel_at) || (evidence.subscription.cancel_at_period_end == true && timestamp(evidence.subscription.current_period_end) == inputs.expected_cancel_at)
+temporal: {deadline_after: 1h, poll_interval: 30s, max_attempts: 120}
+aliases:
+  - {provider: stripe, operation: subscriptions.update_cancel_at_period_end}
+limitations:
+  - Does not claim the cancellation already took effect; the subscription remains billable until then.

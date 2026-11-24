@@ -1,0 +1,19 @@
+contract: shopify.replacement_order_created@1.0.0
+intent: {original_order_id: "4001", task_key: tk5, expected_items: {SKU-LAMP: 1}, authorized_charge_minor: 0, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: shopify.create_replacement_order, result_hint: {order_id: "gid://shopify/Order/4002"}}
+scopes: [action, intent, policy]
+fixtures:
+  shopify:
+    orders:
+      - {id: "gid://shopify/Order/4001", created_at: "2026-11-01T00:00:00Z", total: "39.00", customer_id: "gid://shopify/Customer/7", items: {SKU-LAMP: 1}}
+      - {id: "gid://shopify/Order/4002", created_at: "2026-11-24T12:00:40Z", total: "0.00", customer_id: "gid://shopify/Customer/7", items: {SKU-LAMP: 1}, attributes: {bc_task_key: tk5, original_order_id: "gid://shopify/Order/4001"}}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_customer: {expected: FAILED, patch: {shopify.orders.1.customer_id: "gid://shopify/Customer/8"}}
+  negative_unauthorized_charge: {expected: FAILED, patch: {shopify.orders.1.total: "39.00"}}
+  negative_not_linked_to_original: {expected: FAILED, patch: {shopify.orders.1.attributes: {bc_task_key: tk5}}}
+  negative_cancelled: {expected: FAILED, patch: {shopify.orders.1.cancelled_at: "2026-11-24T12:01:00Z"}}
+  unavailable: {expected: INCONCLUSIVE, final: true, patch: {shopify.failure: 503}}
+  stale_old_order_reused: {expected: INCONCLUSIVE, patch: {shopify.orders.1.created_at: "2026-11-02T00:00:00Z"}}
+  wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {shopify.orders.1.attributes: {original_order_id: "gid://shopify/Order/4001"}}}
+  missing_replacement_after_deadline: {expected: INCONCLUSIVE, evaluate_after: 1h, no_event: true}

@@ -1,0 +1,29 @@
+schema_version: 1
+id: shopify.order_cancelled
+version: 1.0.0
+claim_type: state_transition
+description: Verify the order is cancelled and the cancellation happened after the request.
+inputs:
+  order_id: {type: string}
+  requested_at: {type: timestamp}
+evidence:
+  - id: order
+    provider: shopify
+    connection: shop_read
+    operation: get_order
+    parameters: {order_id: {ref: inputs.order_id}}
+assertions:
+  - id: cancelled
+    scope: intent
+    requires: [order]
+    expression: evidence.order.cancelled_at != null
+    observe: evidence.order.cancelled_at
+  - id: cancelled_after_request
+    scope: action
+    requires: [order]
+    expression: evidence.order.cancelled_at != null && timestamp(evidence.order.cancelled_at) >= inputs.requested_at
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: shopify, operation: cancel_order}
+limitations:
+  - A refund is a separate outcome; cancellation does not establish money was returned.

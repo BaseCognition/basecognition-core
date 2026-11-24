@@ -1,0 +1,51 @@
+schema_version: 1
+id: gmail.email_sent
+version: 1.0.0
+claim_type: execution_correlated
+description: Verify the task-linked message is in SENT from the expected sender to exactly the intended recipients with the expected subject (and optionally body digest).
+inputs:
+  message_id: {type: string, origin: action, from_event: result_hint.message_id}
+  task_key: {type: string}
+  sender: {type: string}
+  recipients: {type: string_list}
+  subject: {type: string}
+  body_digest: {type: string, required: false, pattern: "^sha256:[0-9a-f]{64}$"}
+  requested_at: {type: timestamp}
+evidence:
+  - id: message
+    provider: gmail
+    connection: mail_read
+    operation: get_message
+    parameters: {message_id: {ref: inputs.message_id}}
+    correlation: task_bound
+assertions:
+  - id: in_sent
+    scope: action
+    requires: [message]
+    expression: '"SENT" in evidence.message.labels'
+  - id: from_expected_sender
+    scope: intent
+    requires: [message]
+    expression: evidence.message.from == inputs.sender
+  - id: exact_recipients
+    scope: intent
+    requires: [message]
+    expression: size(evidence.message.to) + size(evidence.message.cc) + size(evidence.message.bcc) == size(inputs.recipients) && inputs.recipients.all(r, r in evidence.message.to || r in evidence.message.cc || r in evidence.message.bcc)
+    expect: inputs.recipients
+    observe: evidence.message.to
+  - id: subject_matches
+    scope: intent
+    requires: [message]
+    expression: evidence.message.subject == inputs.subject
+  - id: body_matches_approved_digest
+    scope: intent
+    applies_if_inputs: [body_digest]
+    requires: [message]
+    expression: evidence.message.body_digest == inputs.body_digest
+correlation: {require_task_link: true, task_key: {ref: inputs.task_key}, not_before: {ref: inputs.requested_at}}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+aliases:
+  - {provider: gmail, operation: send_message}
+limitations:
+  - A sent-mail record is not delivery to, or reading by, the recipient.
+  - Correlation requires the X-BaseCognition-Task header on the sent message.

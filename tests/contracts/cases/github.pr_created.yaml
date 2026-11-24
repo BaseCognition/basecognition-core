@@ -1,0 +1,14 @@
+contract: github.pr_created@1.0.0
+intent: {repo: acme/app, task_key: tk-gh1, expected_base: main, requested_at: "2026-11-24T12:00:00Z"}
+event: {operation: github.create_pull_request, result_hint: {pr_number: 12}}
+fixtures:
+  github:
+    pulls:
+      - {repo: acme/app, number: 12, head_sha: "2222222222222222222222222222222222222222", head_ref: agent/fix, base_ref: main, created_at: "2026-11-24T12:00:30Z", body: "BaseCognition-Task: tk-gh1"}
+cases:
+  positive: {expected: VERIFIED}
+  negative_wrong_base: {expected: FAILED, patch: {github.pulls.0.base_ref: release}}
+  negative_closed_unmerged: {expected: FAILED, patch: {github.pulls.0.state: closed}}
+  unavailable_not_visible: {expected: INCONCLUSIVE, final: true, patch: {github.hidden_repos: [acme/app]}}
+  stale_old_pr: {expected: INCONCLUSIVE, patch: {github.pulls.0.created_at: "2026-10-01T00:00:00Z"}}
+  wrong_identity_unmarked_pr: {expected: INCONCLUSIVE, patch: {github.pulls.0.body: "no marker"}}
