@@ -18,8 +18,11 @@ from basecognition.providers.generic.events import EventsProvider
 from basecognition.providers.generic.mcp_client import MCPClientProvider
 from basecognition.providers.generic.rest import RestProvider
 from basecognition.providers.integrations.github import GitHubProvider
+from basecognition.providers.integrations.gmail import GmailProvider
 from basecognition.providers.integrations.postgres import PostgresProvider
+from basecognition.providers.integrations.shopify import ShopifyProvider
 from basecognition.providers.integrations.stripe import StripeProvider
+from basecognition.providers.integrations.zendesk import ZendeskProvider
 from basecognition.runtime.service import VerificationService, _new_id
 from basecognition.security.secrets import SecretResolver
 from basecognition.storage.sqlite import SQLiteStore
@@ -42,6 +45,9 @@ def default_providers(store: SQLiteStore | None = None) -> ProviderRegistry:
     providers.register(PostgresProvider())
     providers.register(GitHubProvider())
     providers.register(CIProvider())
+    providers.register(ZendeskProvider())
+    providers.register(ShopifyProvider())
+    providers.register(GmailProvider())
     return providers
 
 

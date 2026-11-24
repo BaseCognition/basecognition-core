@@ -17,6 +17,10 @@ class StripeFixtureAPI:
     def __init__(self, dataset: dict[str, Any]) -> None:
         self.account = dataset.get("account", "acct_fixture")
         self.refunds: list[dict[str, Any]] = list(dataset.get("refunds", []))
+        self.objects: dict[str, dict[str, Any]] = {
+            o["id"]: o
+            for o in [*dataset.get("payment_intents", []), *dataset.get("subscriptions", [])]
+        }
         self.page_size = int(dataset.get("page_size", 100))
         self.failure: dict[str, Any] | None = dataset.get("failure")
         self.api_key = dataset.get("api_key")
@@ -37,6 +41,12 @@ class StripeFixtureAPI:
             return _json(200, {"id": self.account, "object": "account"})
         if request.url.path == "/v1/refunds":
             return self._list_refunds(request)
+        for prefix in ("/v1/payment_intents/", "/v1/subscriptions/"):
+            if request.url.path.startswith(prefix):
+                obj = self.objects.get(request.url.path[len(prefix) :])
+                if obj is None:
+                    return _json(404, {"error": {"message": "No such object"}})
+                return _json(200, obj)
         return _json(404, {"error": {"message": "not found"}})
 
     def _list_refunds(self, request: httpx.Request) -> httpx.Response:

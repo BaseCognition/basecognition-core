@@ -9,6 +9,7 @@ and timeout limits, credentials injected from secret handles only.
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from typing import Any
 from urllib.parse import urlsplit
@@ -80,6 +81,7 @@ class GuardedHttpClient:
         auth_scheme: str = "Bearer",
         extra_headers: dict[str, str] | None = None,
         timeout: float = 10.0,
+        auth_header: str | None = None,
     ) -> None:
         conn = context.connection
         if not conn.base_url:
@@ -97,7 +99,9 @@ class GuardedHttpClient:
             token = context.secrets.resolve(conn.secret)
         except SecretError as exc:
             raise ProviderError(EvidenceErrorCode.UNAUTHORIZED, str(exc)) from exc
-        if token:
+        if token and auth_header:
+            headers[auth_header] = token
+        elif token:
             headers["Authorization"] = f"{auth_scheme} {token}"
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
@@ -118,6 +122,23 @@ class GuardedHttpClient:
         await self._client.aclose()
 
     async def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        return await self._request("GET", path, params=params)
+
+    async def post_graphql(self, path: str, query: str, variables: dict[str, Any]) -> Any:
+        """POST a provider-defined, reviewed GraphQL *query* (never a mutation)."""
+        stripped = query.lstrip()
+        if not stripped.startswith("query") or re.search(r"\b(mutation|subscription)\b", stripped):
+            raise ProviderError(EvidenceErrorCode.POLICY_DENIED, "only GraphQL queries allowed")
+        if stripped.count("query ") > 1:
+            raise ProviderError(EvidenceErrorCode.POLICY_DENIED, "one operation per request")
+        body = await self._request("POST", path, json={"query": query, "variables": variables})
+        if isinstance(body, dict) and body.get("errors"):
+            raise ProviderError(EvidenceErrorCode.SCHEMA_MISMATCH, "GraphQL errors returned")
+        return body.get("data") if isinstance(body, dict) else None
+
+    async def _request(
+        self, method: str, path: str, *, params: dict[str, Any] | None = None, json: Any = None
+    ) -> Any:
         if not path.startswith("/") or ".." in path or "://" in path:
             raise ProviderError(EvidenceErrorCode.INVALID_REQUEST, "invalid request path")
         url = self._base_url + path
@@ -129,7 +150,7 @@ class GuardedHttpClient:
             resolve=not self._fixture,
         )
         try:
-            response = await self._client.get(path, params=params)
+            response = await self._client.request(method, path, params=params, json=json)
         except httpx.TimeoutException as exc:
             raise ProviderError(
                 EvidenceErrorCode.TIMEOUT, "request timed out", retriable=True

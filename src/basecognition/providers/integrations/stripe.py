@@ -54,6 +54,20 @@ class StripeProvider:
                     correlation="task_bound",
                 ),
                 OperationManifest(
+                    operation_id="get_payment_intent",
+                    description="Read a PaymentIntent by id.",
+                    parameters={"payment_id": "string"},
+                    output="payment",
+                    correlation="task_bound",
+                ),
+                OperationManifest(
+                    operation_id="get_subscription",
+                    description="Read a Subscription by id.",
+                    parameters={"subscription_id": "string"},
+                    output="subscription",
+                    correlation="task_bound",
+                ),
+                OperationManifest(
                     operation_id="list_refunds_for_request",
                     description="All refunds on a payment stamped with the task request key.",
                     parameters={"payment_id": "string", "request_id": "string"},
@@ -85,6 +99,111 @@ class StripeProvider:
             )
 
     # ------------------------------------------------------------------ source reads
+
+    async def _object(
+        self,
+        client: GuardedHttpClient,
+        request: EvidenceRequest,
+        context: CollectionContext,
+        account: str,
+        fixture: bool,
+    ) -> EvidenceEnvelope:
+        if request.operation_id == "get_payment_intent":
+            ident = require_str(request.typed_parameters, "payment_id")
+            if not ident.startswith("pi_"):
+                raise ProviderError(EvidenceErrorCode.INVALID_REQUEST, "payment_id must be pi_*")
+            raw = await client.get_json(f"/v1/payment_intents/{ident}")
+            data = self.normalize_payment(raw)
+        else:
+            ident = require_str(request.typed_parameters, "subscription_id")
+            if not ident.startswith("sub_"):
+                raise ProviderError(
+                    EvidenceErrorCode.INVALID_REQUEST, "subscription_id must be sub_*"
+                )
+            raw = await client.get_json(f"/v1/subscriptions/{ident}")
+            data = self.normalize_subscription(raw)
+        key = request.task_key
+        corr = CorrelationInfo(
+            status=CorrelationStatus.TASK_BOUND
+            if key and data.get("request_id") == key
+            else CorrelationStatus.UNESTABLISHED
+            if key
+            else CorrelationStatus.RESOURCE_BOUND,
+            method="metadata.request_id == registered task key",
+        )
+        return envelope(
+            request,
+            context,
+            source_type=SOURCE,
+            provider_version=VERSION,
+            data=data,
+            source_identity=account,
+            record_ids=[ident],
+            resource_time=_dt(data["created_at"]),
+            completeness=Completeness.COMPLETE,
+            correlation=corr,
+            api_version=API_VERSION,
+            fixture=fixture,
+        )
+
+    @staticmethod
+    def _meta_key(raw: dict[str, Any]) -> str | None:
+        meta = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+        assert isinstance(meta, dict)
+        value = meta.get("request_id")
+        return value if isinstance(value, str) else None
+
+    def normalize_payment(self, raw: Any) -> dict[str, Any]:
+        try:
+            created = unix_to_dt(raw["created"])
+            amount = raw["amount"]
+            if created is None or isinstance(amount, bool) or not isinstance(amount, int):
+                raise KeyError("created/amount")
+            return {
+                "payment_id": str(raw["id"]),
+                "amount_minor": amount,
+                "amount_received_minor": raw.get("amount_received"),
+                "currency": str(raw["currency"]).lower(),
+                "status": str(raw["status"]),
+                "customer_id": raw.get("customer"),
+                "created_at": created.isoformat().replace("+00:00", "Z"),
+                "request_id": self._meta_key(raw),
+            }
+        except (KeyError, TypeError) as exc:
+            raise ProviderError(
+                EvidenceErrorCode.SCHEMA_MISMATCH, "unexpected PaymentIntent shape"
+            ) from exc
+
+    def normalize_subscription(self, raw: Any) -> dict[str, Any]:
+        def ts(v: Any) -> str | None:
+            dt = unix_to_dt(v)
+            return dt.isoformat().replace("+00:00", "Z") if dt else None
+
+        try:
+            items = [
+                {"price_id": str(i["price"]["id"]), "quantity": int(i.get("quantity", 1))}
+                for i in raw["items"]["data"]
+            ]
+            created = ts(raw["created"])
+            if created is None:
+                raise KeyError("created")
+            return {
+                "subscription_id": str(raw["id"]),
+                "customer_id": str(raw["customer"]),
+                "status": str(raw["status"]),
+                "items": items,
+                "cancel_at_period_end": bool(raw.get("cancel_at_period_end", False)),
+                "cancel_at": ts(raw.get("cancel_at")),
+                "canceled_at": ts(raw.get("canceled_at")),
+                "ended_at": ts(raw.get("ended_at")),
+                "current_period_end": ts(raw.get("current_period_end")),
+                "created_at": created,
+                "request_id": self._meta_key(raw),
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProviderError(
+                EvidenceErrorCode.SCHEMA_MISMATCH, "unexpected Subscription shape"
+            ) from exc
 
     async def _account(self, client: GuardedHttpClient, context: CollectionContext) -> str:
         body = await client.get_json("/v1/account")
