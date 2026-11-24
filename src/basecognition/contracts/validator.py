@@ -51,6 +51,14 @@ def validate_contract(
                     f"assertion {a.id} {label} references undeclared inputs "
                     f"{sorted(unknown_inputs)}"
                 )
+            baseline_ids = {e.id for e in contract.evidence if e.baseline}
+            bad_baseline = compiled.referenced_baseline - baseline_ids
+            if bad_baseline:
+                report.errors.append(
+                    f"assertion {a.id} {label} references baseline {sorted(bad_baseline)} "
+                    "that is not a baseline evidence spec"
+                )
+            used_evidence |= compiled.referenced_baseline
             unknown_ev = compiled.referenced_evidence - {e.id for e in contract.evidence}
             if unknown_ev:
                 report.errors.append(
@@ -65,7 +73,8 @@ def validate_contract(
             used_evidence |= compiled.referenced_evidence | set(a.requires)
             used_inputs |= compiled.referenced_inputs
             if label == "expression" and (
-                _TAUTOLOGY_RE.match(source) or not compiled.referenced_evidence
+                _TAUTOLOGY_RE.match(source)
+                or not (compiled.referenced_evidence or compiled.referenced_baseline)
             ):
                 report.errors.append(
                     f"assertion {a.id} does not depend on any evidence (tautology or "

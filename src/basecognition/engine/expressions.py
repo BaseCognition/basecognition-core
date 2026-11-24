@@ -48,6 +48,8 @@ ALLOWED_FUNCTIONS = frozenset(
         "abs_diff",
         "within",
         "count_where_eq",
+        "missing_keys",
+        "changed_keys",
     }
 )
 #: Methods callable as ``x.f(...)``. ``matches`` (regex) is excluded: ReDoS risk.
@@ -91,6 +93,7 @@ class CompiledExpression:
     source: str
     referenced_inputs: frozenset[str]
     referenced_evidence: frozenset[str]
+    referenced_baseline: frozenset[str]
     _program: Any = field(repr=False, compare=False)
 
     def evaluate(self, activation: Mapping[str, Any]) -> EvalResult:
@@ -174,7 +177,27 @@ def _count_where_eq(values: Any, key: Any, expected: Any) -> celtypes.IntType:
     return celtypes.IntType(count)
 
 
+def _require_map(value: Any, fn: str) -> Mapping[Any, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{fn}() requires maps")
+    return value
+
+
+def _missing_keys(a: Any, b: Any) -> celtypes.ListType:
+    """Keys present in map ``a`` but absent from map ``b`` (sorted, bounded)."""
+    ma, mb = _require_map(a, "missing_keys"), _require_map(b, "missing_keys")
+    return celtypes.ListType(sorted((k for k in ma if k not in mb), key=str)[:1000])
+
+
+def _changed_keys(a: Any, b: Any) -> celtypes.ListType:
+    """Keys present in both maps whose values differ (sorted, bounded)."""
+    ma, mb = _require_map(a, "changed_keys"), _require_map(b, "changed_keys")
+    return celtypes.ListType(sorted((k for k in ma if k in mb and ma[k] != mb[k]), key=str)[:1000])
+
+
 EXTENSION_FUNCTIONS: dict[str, Any] = {
+    "missing_keys": _missing_keys,
+    "changed_keys": _changed_keys,
     "sum_of": _sum_of,
     "distinct": _distinct,
     "abs_diff": _abs_diff,
@@ -199,22 +222,24 @@ def compile_expression(source: str) -> CompiledExpression:
         raise ExpressionError(f"syntax error: {str(exc).splitlines()[0][:200]}") from exc
     except RecursionError as exc:
         raise ExpressionError("expression nesting too deep") from exc
-    inputs, evidence = _check_tree(ast)
+    inputs, evidence, baseline = _check_tree(ast)
     program = _ENV.program(ast, functions=EXTENSION_FUNCTIONS)
     return CompiledExpression(
         source=source,
         referenced_inputs=frozenset(inputs),
         referenced_evidence=frozenset(evidence),
+        referenced_baseline=frozenset(baseline),
         _program=program,
     )
 
 
-def _check_tree(ast: Tree[Any]) -> tuple[set[str], set[str]]:
+def _check_tree(ast: Tree[Any]) -> tuple[set[str], set[str], set[str]]:
     nodes = 0
     bound_vars: set[str] = set()
     roots: list[tuple[str, Tree[Any]]] = []
     inputs: set[str] = set()
     evidence: set[str] = set()
+    baseline: set[str] = set()
 
     # Iterative walk with explicit depth to bound resource use.
     stack: list[tuple[Tree[Any], int]] = [(ast, 0)]
@@ -256,7 +281,9 @@ def _check_tree(ast: Tree[Any]) -> tuple[set[str], set[str]]:
             inputs.add(path[1])
         if len(path) >= 2 and path[0] == "evidence":
             evidence.add(path[1])
-    return inputs, evidence
+        if len(path) >= 2 and path[0] == "baseline":
+            baseline.add(path[1])
+    return inputs, evidence, baseline
 
 
 def _token_value(child: Any) -> str:

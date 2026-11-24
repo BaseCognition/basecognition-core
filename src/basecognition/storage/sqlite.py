@@ -472,6 +472,46 @@ class SQLiteStore:
             )
             return cur.rowcount
 
+    # ------------------------------------------------------------------ baselines
+
+    def insert_baseline(
+        self,
+        task_id: str,
+        spec_id: str,
+        evidence_id: str,
+        envelope: dict[str, Any],
+        collected_at: datetime,
+    ) -> str:
+        d = digest(envelope)
+        with self.transaction() as c:
+            exists = c.execute(
+                "SELECT 1 FROM task_baselines WHERE task_id=? AND spec_id=?", (task_id, spec_id)
+            ).fetchone()
+            if exists:
+                raise ConflictError("baselines are immutable once captured")
+            c.execute(
+                "INSERT INTO task_baselines(task_id, spec_id, evidence_id, digest, envelope_json,"
+                " collected_at) VALUES (?,?,?,?,?,?)",
+                (task_id, spec_id, evidence_id, d, _json(envelope), _ts(collected_at)),
+            )
+        return d
+
+    def baselines_for_task(self, task_id: str) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT spec_id, evidence_id, digest, envelope_json FROM task_baselines"
+            " WHERE task_id=? ORDER BY spec_id",
+            (task_id,),
+        )
+        return [
+            {
+                "spec_id": r[0],
+                "evidence_id": r[1],
+                "digest": r[2],
+                "envelope": json.loads(r[3]) if r[3] else None,
+            }
+            for r in rows
+        ]
+
     # ------------------------------------------------------------------ receipts
 
     def insert_receipt(self, receipt: dict[str, Any]) -> None:

@@ -42,6 +42,7 @@ from basecognition.receipts.generator import (
     UnsupportedOutcome,
     build_receipt,
 )
+from basecognition.runtime.scheduling import next_attempt_at
 from basecognition.security.roles import LOCAL_ADMIN, AuthorizationError, Principal
 from basecognition.storage.sqlite import SQLiteStore
 
@@ -74,6 +75,10 @@ def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:20]}"
 
 
+def _parse_ts(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
 def run_sync[T](coro: Coroutine[Any, Any, T]) -> T:
     try:
         asyncio.get_running_loop()
@@ -100,7 +105,11 @@ class VerificationService:
 
     # ================================================================ tasks
 
-    def register_task(
+    def register_task(self, **kwargs: Any) -> TaskContext:
+        """Sync wrapper around :meth:`aregister_task`."""
+        return run_sync(self.aregister_task(**kwargs))
+
+    async def aregister_task(
         self,
         *,
         task_id: str,
@@ -176,7 +185,46 @@ class VerificationService:
                 "registered intent is immutable"
             )
         self.store.insert_task(task_id, namespace, now, task.model_dump(mode="json"))
+        if any(spec.baseline for spec in template.evidence):
+            await self._capture_baseline(task, template, entry)
         return task
+
+    async def _capture_baseline(
+        self, task: TaskContext, template: ContractTemplate, entry: RegistryEntry
+    ) -> None:
+        """Capture pre-execution state for transition claims. Immutable once stored."""
+        now = self.clock()
+        provisional = instantiate(
+            template,
+            entry.digest,
+            task,
+            [],
+            instance_id=f"ci_baseline_{task.task_id}",
+            outcome_id="baseline",
+            now=now,
+        )
+        envelopes = await self.collector.collect_baseline(template, provisional, now=now)
+        for spec_id, env in envelopes.items():
+            self.store.insert_baseline(
+                task.task_id,
+                spec_id,
+                env.evidence_id,
+                env.model_dump(mode="json"),
+                env.collected_at,
+            )
+
+    def _baselines(self, task_id: str) -> tuple[dict[str, EvidenceEnvelope], dict[str, str]]:
+        envs: dict[str, EvidenceEnvelope] = {}
+        digests: dict[str, str] = {}
+        for row in self.store.baselines_for_task(task_id):
+            if row["envelope"] is None:
+                continue
+            env = EvidenceEnvelope.model_validate(row["envelope"])
+            if digest(env.model_dump(mode="json")) != row["digest"]:
+                raise ReplayError(f"baseline {row['spec_id']} failed digest check")
+            envs[row["spec_id"]] = env
+            digests[row["spec_id"]] = row["digest"]
+        return envs, digests
 
     def _default_scopes(
         self, template: ContractTemplate, policy_refs: list[str] | None
@@ -295,7 +343,15 @@ class VerificationService:
             raise
         next_at = None
         if not receipt.final and isinstance(entry.contract, ContractTemplate):
-            next_at = now + parse_duration(entry.contract.temporal.poll_interval)
+            rate_limited = any(c.reason_code == "source_rate_limited" for c in receipt.checks)
+            next_at = next_attempt_at(
+                now=now,
+                deadline=_parse_ts(str(run["deadline"])),
+                poll_interval=parse_duration(entry.contract.temporal.poll_interval),
+                attempt=attempt,
+                run_id=run_id,
+                rate_limited=rate_limited,
+            )
         self.store.insert_receipt(receipt.model_dump(mode="json"))
         self.store.finish_attempt(
             run_id,
@@ -372,7 +428,8 @@ class VerificationService:
         budget_exhausted = attempt >= contract.temporal.max_attempts
         final = force_final or deadline_passed or budget_exhausted
         ctx = EvaluationContext(now=now, final=final, deadline_passed=deadline_passed)
-        evaluation = ContractEvaluator(contract).evaluate(instance, envelopes, ctx)
+        baseline, baseline_digests = self._baselines(task.task_id)
+        evaluation = ContractEvaluator(contract).evaluate(instance, envelopes, ctx, baseline)
         is_final = final or evaluation.status is not OutcomeStatus.PENDING
         extra = []
         if final and not deadline_passed:
@@ -393,8 +450,11 @@ class VerificationService:
             contract_ref=ref,
             required=True,
             limitations=tuple(contract.limitations),
-            envelopes=envelopes,
-            evidence_digests=digests,
+            envelopes={**envelopes, **{f"baseline:{k}": v for k, v in baseline.items()}},
+            evidence_digests={
+                **digests,
+                **{f"baseline:{k}": v for k, v in baseline_digests.items()},
+            },
         )
         return build_receipt(
             receipt_id=self.new_id("vr"),
@@ -534,7 +594,8 @@ class VerificationService:
                 final=original.evaluation_final,
                 deadline_passed=original.deadline_passed,
             )
-            evaluation = ContractEvaluator(contract).evaluate(instance, envelopes, ctx)
+            baseline, baseline_digests = self._baselines(task.task_id)
+            evaluation = ContractEvaluator(contract).evaluate(instance, envelopes, ctx, baseline)
             evaluated.append(
                 EvaluatedOutcome(
                     evaluation=evaluation,
@@ -542,8 +603,11 @@ class VerificationService:
                     contract_ref=outcome.contract,
                     required=outcome.required,
                     limitations=tuple(contract.limitations),
-                    envelopes=envelopes,
-                    evidence_digests=digests,
+                    envelopes={**envelopes, **{f"baseline:{k}": v for k, v in baseline.items()}},
+                    evidence_digests={
+                        **digests,
+                        **{f"baseline:{k}": v for k, v in baseline_digests.items()},
+                    },
                 )
             )
         extra = [x for x in original.limitations if x.startswith("Evaluated before the contract")]

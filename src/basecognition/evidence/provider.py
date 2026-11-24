@@ -43,6 +43,9 @@ class ProviderManifest(StrictModel):
     permissions: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     max_timeout_seconds: float = 30.0
+    #: Operations defined per connection by an admin (e.g. approved SQL templates). The provider
+    #: must reject any operation not configured on the connection.
+    dynamic_operations: bool = False
 
     def operation(self, operation_id: str) -> OperationManifest | None:
         return next((o for o in self.operations if o.operation_id == operation_id), None)

@@ -59,6 +59,21 @@ def coerce_input(name: str, spec: InputSpec, value: Any) -> Any:
             type="string" if t == "string_list" else "integer", max_length=spec.max_length
         )
         return [coerce_input(f"{name}[]", item_spec, v) for v in value]
+    if t == "object":
+        if not isinstance(value, dict) or len(value) > 200:
+            raise BindingError(f"input {name!r} must be an object (max 200 keys)")
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if not isinstance(k, str) or len(k) > 128:
+                raise BindingError(f"input {name!r} has an invalid key")
+            if isinstance(v, float):
+                raise BindingError(f"input {name!r}.{k}: floats are not allowed; use integers")
+            if not (v is None or isinstance(v, bool | int | str)):
+                raise BindingError(f"input {name!r}.{k} must be a scalar")
+            if isinstance(v, str) and len(v) > spec.max_length:
+                raise BindingError(f"input {name!r}.{k} exceeds max_length")
+            out[k] = v
+        return out
     raise BindingError(f"unsupported input type {t}")  # pragma: no cover
 
 

@@ -122,4 +122,18 @@ MIGRATIONS: list[tuple[int, str]] = [
         CREATE UNIQUE INDEX idx_receipts_final ON receipts(run_id) WHERE final = 1;
         """,
     ),
+    (
+        2,
+        """
+        CREATE TABLE task_baselines (
+            task_id TEXT NOT NULL REFERENCES tasks(task_id),
+            spec_id TEXT NOT NULL,
+            evidence_id TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            envelope_json TEXT,
+            collected_at TEXT NOT NULL,
+            PRIMARY KEY (task_id, spec_id)
+        );
+        """,
+    ),
 ]

@@ -69,6 +69,16 @@ class EvidenceCollector:
         )
         return {s.id: env for s, env in zip(specs, results, strict=True)}
 
+    async def collect_baseline(
+        self, contract: ContractTemplate, instance: ContractInstance, *, now: datetime
+    ) -> dict[str, EvidenceEnvelope]:
+        """Collect baseline (pre-execution) evidence for transition claims."""
+        specs = [s for s in contract.evidence if s.baseline]
+        results = await asyncio.gather(
+            *(self._collect_one(contract, instance, s, "baseline", 0, now) for s in specs)
+        )
+        return {s.id: env for s, env in zip(specs, results, strict=True)}
+
     async def _collect_one(
         self,
         contract: ContractTemplate,
@@ -130,7 +140,8 @@ class EvidenceCollector:
                 f"provider {spec.provider!r} is not registered",
                 params,
             )
-        if provider.describe().operation(spec.operation) is None:
+        manifest = provider.describe()
+        if manifest.operation(spec.operation) is None and not manifest.dynamic_operations:
             return self._failure(
                 spec,
                 ev_id,

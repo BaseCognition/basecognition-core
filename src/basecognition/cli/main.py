@@ -331,6 +331,40 @@ def providers_list(config: ConfigOpt = None, as_json: JsonOpt = False) -> None:
     _emit(rows, as_json, text)
 
 
+worker_app = typer.Typer(no_args_is_help=True, help="Local verification worker.")
+app.add_typer(worker_app, name="worker")
+
+
+@worker_app.command("run")
+def worker_run(
+    config: ConfigOpt = None,
+    once: Annotated[bool, typer.Option("--once", help="Process due runs once and exit")] = False,
+    idle_seconds: Annotated[float, typer.Option()] = 5.0,
+) -> None:
+    """Poll due pending runs (evidence polling only; never retries business actions)."""
+    import asyncio
+
+    from basecognition.runtime.worker import Worker
+
+    svc = _service(config)
+    worker = Worker(svc)
+    if once:
+        result = asyncio.run(worker.tick())
+        for r in result.receipts:
+            typer.echo(
+                f"{r.run_id} attempt {r.attempt}: {r.status.value}{' (final)' if r.final else ''}"
+            )
+        for err in result.errors:
+            typer.echo(f"error: {err}", err=True)
+        typer.echo(f"processed {len(result.receipts)} run(s)")
+        return
+    typer.echo("worker running (Ctrl+C to stop)")
+    try:
+        asyncio.run(worker.run(idle_seconds=idle_seconds))
+    except KeyboardInterrupt:  # pragma: no cover
+        typer.echo("stopped")
+
+
 # ------------------------------------------------------------------ demos
 
 

@@ -118,7 +118,9 @@ class ContractEvaluator:
         instance: ContractInstance,
         evidence: Mapping[str, EvidenceEnvelope],
         ctx: EvaluationContext,
+        baseline: Mapping[str, EvidenceEnvelope] | None = None,
     ) -> OutcomeEvaluation:
+        baseline = baseline or {}
         if instance.contract_id != self.contract.id or (
             instance.contract_version != self.contract.version
         ):
@@ -128,6 +130,7 @@ class ContractEvaluator:
             for sid, spec in self._specs.items()
         }
         activation = self._activation(instance, evidence, ev_status, ctx)
+        activation["baseline"] = {sid: env.data for sid, env in baseline.items() if env.usable}
         requested = set(instance.requested_scopes)
         intent_ok = (
             instance.intent_origin is not None
@@ -304,6 +307,16 @@ class ContractEvaluator:
         missing_inputs = sorted(
             n for n in main.referenced_inputs if instance.pinned_inputs.get(n) is None
         )
+        baseline_refs = main.referenced_baseline | (
+            transient.referenced_baseline if transient else frozenset()
+        )
+        missing_baseline = sorted(b for b in baseline_refs if b not in activation["baseline"])
+        if missing_baseline:
+            return result(
+                AssertionVerdict.UNKNOWN,
+                "missing_baseline",
+                "Baseline state was not captured before execution: " + ", ".join(missing_baseline),
+            )
         if missing_inputs:
             return result(
                 AssertionVerdict.UNKNOWN,

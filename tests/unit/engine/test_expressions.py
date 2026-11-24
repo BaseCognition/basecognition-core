@@ -142,3 +142,24 @@ def test_evaluation_is_deterministic() -> None:
     c = compile_expression("sum_of(evidence.list.records.map(r, r.amount)) == 30")
     results = {c.evaluate(ACT).outcome for _ in range(50)}
     assert results == {EvalOutcome.TRUE}
+
+
+def test_key_comparison_functions() -> None:
+    act = {
+        "evidence": {"s": {"d": {"1": "a", "2": "b", "3": "c"}}, "t": {"d": {"1": "a", "2": "x"}}}
+    }
+    assert ev("missing_keys(evidence.s.d, evidence.t.d) == ['3']", act) is EvalOutcome.TRUE
+    assert ev("changed_keys(evidence.s.d, evidence.t.d) == ['2']", act) is EvalOutcome.TRUE
+    assert ev("size(missing_keys(evidence.t.d, evidence.s.d)) == 0", act) is EvalOutcome.TRUE
+    assert ev("missing_keys(evidence.s.d, 1) == []", act) is EvalOutcome.TYPE_ERROR
+
+
+def test_dynamic_index_access_over_expected_fields() -> None:
+    act = {
+        "inputs": {"f": {"status": "closed", "n": 2}},
+        "evidence": {"r": {"status": "closed", "n": 2, "x": 1}},
+    }
+    expr = "inputs.f.all(k, k in evidence.r && evidence.r[k] == inputs.f[k])"
+    assert ev(expr, act) is EvalOutcome.TRUE
+    act["evidence"]["r"]["n"] = 3
+    assert ev(expr, act) is EvalOutcome.FALSE

@@ -64,12 +64,25 @@ from basecognition.app import build_service
 from basecognition.config import load_config
 
 svc = build_service(load_config("basecognition.yaml"))
-svc.register_task(task_id="task_456", contract="stripe.refund_completed@1.0.0",
-                  intent={"payment_id": "pi_123", "request_id": "req_9",
-                          "requested_amount_minor": 10000, "currency": "usd",
-                          "requested_at": "2026-11-24T12:00:00Z"})
-svc.ingest_event("task_456", {"event_id": "e1", "operation": "stripe.refund",
-                               "arguments": {"payment_id": "pi_123", "amount_minor": 5000}})
+svc.register_task(
+    task_id="task_456",
+    contract="stripe.refund_completed@1.0.0",
+    intent={
+        "payment_id": "pi_123",
+        "request_id": "req_9",
+        "requested_amount_minor": 10000,
+        "currency": "usd",
+        "requested_at": "2026-11-24T12:00:00Z",
+    },
+)
+svc.ingest_event(
+    "task_456",
+    {
+        "event_id": "e1",
+        "operation": "stripe.refund",
+        "arguments": {"payment_id": "pi_123", "amount_minor": 5000},
+    },
+)
 receipt = svc.verify("task_456")
 print(receipt.status, [(c.check_id, c.verdict) for c in receipt.checks])
 ```

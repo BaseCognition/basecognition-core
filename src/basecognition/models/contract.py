@@ -18,7 +18,9 @@ from basecognition.models.common import (
     StrictModel,
 )
 
-InputType = Literal["string", "integer", "boolean", "timestamp", "string_list", "integer_list"]
+InputType = Literal[
+    "string", "integer", "boolean", "timestamp", "string_list", "integer_list", "object"
+]
 
 REF_PATTERN = r"^(inputs|task)\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"
 _INPUT_REF_RE = re.compile(r"^inputs\.([a-z][a-z0-9_]*)")
