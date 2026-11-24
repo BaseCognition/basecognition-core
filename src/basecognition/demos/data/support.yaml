@@ -42,3 +42,7 @@ scenarios:
     expected: INCONCLUSIVE
     force_final: true
     zendesk_failure: 503
+  ai_intent_from_transcript:
+    summary: Optional AI variant; the expected outcome is extracted from the call transcript by a (fake, offline) model and labelled ai_extracted.
+    expected: VERIFIED
+    ai_intent: true

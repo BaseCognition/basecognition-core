@@ -132,7 +132,10 @@ def validate_contract(
             if provider is None:
                 report.errors.append(f"evidence {spec.id}: provider {spec.provider} unknown")
                 continue
-            op = provider.describe().operation(spec.operation)
+            manifest = provider.describe()
+            if manifest.dynamic_operations:
+                continue  # operations are admin-defined per connection; checked at collection
+            op = manifest.operation(spec.operation)
             if op is None:
                 report.errors.append(
                     f"evidence {spec.id}: {spec.provider} has no read operation {spec.operation}"

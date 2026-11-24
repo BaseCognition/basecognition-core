@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from basecognition.contracts.binding import BindingError, validate_intent
 from basecognition.llm.adapter import ModelAdapter, ModelCall, ModelError
-from basecognition.models.contract import ContractTemplate
+from basecognition.models.contract import CompositeContract, ContractTemplate
 from basecognition.runtime.service import VerificationService
 from basecognition.security.secrets import redact
 
@@ -43,7 +43,7 @@ class IntentExtraction(BaseModel):
     ambiguity: list[str] = Field(default_factory=list)
 
 
-def _contract_card(c: ContractTemplate) -> dict[str, Any]:
+def _contract_card(c: ContractTemplate | CompositeContract) -> dict[str, Any]:
     return {
         "contract": c.ref,
         "description": c.description[:400],
@@ -69,7 +69,7 @@ def extract_intent(
         e.contract
         for e in service.registry.entries()
         if e.runnable
-        and isinstance(e.contract, ContractTemplate)
+        and isinstance(e.contract, ContractTemplate | CompositeContract)
         and (contract is None or e.ref == contract)
     ]
     if not allowed:

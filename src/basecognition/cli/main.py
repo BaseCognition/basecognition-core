@@ -173,6 +173,47 @@ def contracts_validate(path: Path, as_json: JsonOpt = False) -> None:
     raise typer.Exit(0 if report.ok else 1)
 
 
+@contracts_app.command("compile")
+def contracts_compile(
+    request: Annotated[Path, typer.Argument(help="Compile request YAML (see docs/compiler.md)")],
+    openapi: Annotated[Path, typer.Option(help="OpenAPI document of the unfamiliar API")],
+    config: ConfigOpt = None,
+    register: Annotated[bool, typer.Option(help="Store as draft/validated")] = True,
+    use_model: Annotated[bool, typer.Option(help="Use the configured model (ai.enabled)")] = True,
+    as_json: JsonOpt = False,
+) -> None:
+    """EXPERIMENTAL: generate and validate a draft contract. Never approves it."""
+    from basecognition.compiler.compiler import CompileRequest
+    from basecognition.compiler.service import compile_and_register
+    from basecognition.contracts.loader import parse_document
+    from basecognition.security.roles import LOCAL_ADMIN
+
+    svc = _service(config)
+    doc = parse_document(request.read_text(encoding="utf-8"))
+    spec = parse_document(openapi.read_text(encoding="utf-8"))
+    try:
+        req = CompileRequest.model_validate({**doc, "openapi": spec})
+        report = compile_and_register(
+            svc, req, principal=LOCAL_ADMIN, register=register, use_model=use_model
+        )
+    except (ValueError, ServiceError) as exc:
+        _fail(str(exc))
+    body = report.to_dict()
+    text = "\n".join(
+        [
+            f"{'VALIDATED' if report.ok else 'NOT VALIDATED'} (stage {report.stage}, "
+            f"method {report.method})",
+            f"faults caught: {body['faults_caught']}/{body['faults_total']}",
+            *[f"  error: {e}" for e in report.errors],
+            *[f"  warning: {w}" for w in report.warnings],
+            *[f"  unsupported: {u}" for u in report.unsupported_requirements],
+            "Approve explicitly after review: basecognition contracts approve <id@version>",
+        ]
+    )
+    _emit(body, as_json, text)
+    raise typer.Exit(0 if report.ok else 1)
+
+
 @contracts_app.command("approve")
 def contracts_approve(
     ref: str, reason: Annotated[str, typer.Option()] = "", config: ConfigOpt = None
@@ -514,7 +555,8 @@ def demo(
     if len(results) == 1:
         from basecognition.models.common import OutcomeStatus
 
-        raise typer.Exit(EXIT_CODES[OutcomeStatus(results[0].actual)])
+        if results[0].actual in OutcomeStatus.__members__:
+            raise typer.Exit(EXIT_CODES[OutcomeStatus(results[0].actual)])
 
 
 def main() -> None:  # pragma: no cover

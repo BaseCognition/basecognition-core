@@ -106,14 +106,31 @@ def run_scenario(name: str, *, store_path: str = ":memory:") -> DemoResult:
     service, clock, ctx = build(name, store_path)
     data, sc, start = ctx["data"], ctx["scenario"], ctx["start"]
     task_id = f"task_support_{name}"
-    service.register_task(
-        task_id=task_id,
-        contract=COMPOSITE,
-        intent=dict(data["intent"]),
-        principal=CALL_CENTER,
-        policy_refs=["replacement_policy_free_v1"],
-        supplied_by="call-center case form (structured)",
-    )
+    if sc.get("ai_intent"):
+        from basecognition.llm.adapter import FakeModelAdapter
+        from basecognition.sdk.client import BaseCognition
+
+        # Recorded model output for the transcript (offline). The model may only choose among
+        # approved contracts and fill declared inputs; the result is labelled ai_extracted.
+        service.model_adapter = FakeModelAdapter(
+            {"intent": {"contract": COMPOSITE, "fields": dict(data["intent"])}}
+        )
+        BaseCognition(service=service, name="call-center-workflow").register_task(
+            task_id,
+            intent=transcript(),
+            contract=COMPOSITE,
+            policy_refs=["replacement_policy_free_v1"],
+        )
+        service.model_adapter = None  # verification itself never uses a model
+    else:
+        service.register_task(
+            task_id=task_id,
+            contract=COMPOSITE,
+            intent=dict(data["intent"]),
+            principal=CALL_CENTER,
+            policy_refs=["replacement_policy_free_v1"],
+            supplied_by="call-center case form (structured)",
+        )
     clock.advance(timedelta(minutes=2))
     record_agent_events(service, task_id, name, sc)
     if "evaluate_after" in sc:

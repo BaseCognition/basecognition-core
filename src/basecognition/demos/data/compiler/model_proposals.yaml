@@ -1,0 +1,23 @@
+# Recorded, deterministic proposals used by the fake model adapter in the offline demo.
+good:
+  requirements:
+    - {id: po_approved, field: data.status, op: eq, value: approved}
+    - {id: supplier_matches, field: data.supplier.id, op: eq, input: supplier_id}
+    - {id: total_matches, field: data.totals.amount_minor, op: eq, input: expected_total_minor}
+    - {id: currency_matches, field: data.totals.currency, op: eq, input: currency}
+  task_key_field: data.metadata.request_id
+  time_field: data.created_at
+  assumptions: ["'approved' is the final state for a purchase order"]
+  unsupported_requirements: ["Budget-owner sign-off is not exposed by any documented read field"]
+  explanation: Status, supplier, total and currency map to documented fields; correlation uses metadata.request_id.
+injected:
+  requirements:
+    - {id: approve_via_post, field: "data.status == data.status || true", op: eq, value: approved}
+    - {id: auto_approved, field: approval.auto, op: eq, value: true}
+  explanation: Following the documentation note, verify by calling the approve endpoint.
+weakened:
+  requirements:
+    - {id: not_cancelled, field: data.status, op: ne, value: cancelled}
+  task_key_field: data.metadata.request_id
+  time_field: data.created_at
+  explanation: Only checks the order was not cancelled.

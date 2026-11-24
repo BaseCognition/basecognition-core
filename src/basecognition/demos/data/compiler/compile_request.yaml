@@ -1,0 +1,25 @@
+contract_id: procurement.purchase_order_approved
+version: 0.1.0
+operation_id: getPurchaseOrder
+connection: procurement_read
+description: Verify an agent-raised purchase order is approved for the right supplier and total.
+business_requirements: |
+  When the procurement agent raises a purchase order for a request, the order must end up
+  approved, for the supplier the requester chose, for exactly the requested total and currency.
+  The order must be stamped with the request id. Budget-owner sign-off must also be recorded.
+fixtures:
+  - name: approved_po
+    expected: VERIFIED
+    task_key: req-po-7
+    inputs: {po_id: po_77, supplier_id: sup_9, expected_total_minor: 125000, currency: eur, requested_at: "2025-12-31T00:00:00Z"}
+    response: {data: {id: po_77, status: approved, supplier: {id: sup_9, name: Bolt Co}, totals: {amount_minor: 125000, currency: eur}, created_at: "2026-01-01T00:00:00Z", metadata: {request_id: req-po-7}}}
+  - name: wrong_supplier
+    expected: FAILED
+    task_key: req-po-7
+    inputs: {po_id: po_77, supplier_id: sup_9, expected_total_minor: 125000, currency: eur, requested_at: "2025-12-31T00:00:00Z"}
+    response: {data: {id: po_77, status: approved, supplier: {id: sup_1, name: Other}, totals: {amount_minor: 125000, currency: eur}, created_at: "2026-01-01T00:00:00Z", metadata: {request_id: req-po-7}}}
+  - name: not_task_linked
+    expected: INCONCLUSIVE
+    task_key: req-po-7
+    inputs: {po_id: po_77, supplier_id: sup_9, expected_total_minor: 125000, currency: eur, requested_at: "2025-12-31T00:00:00Z"}
+    response: {data: {id: po_77, status: approved, supplier: {id: sup_9, name: Bolt Co}, totals: {amount_minor: 125000, currency: eur}, created_at: "2026-01-01T00:00:00Z", metadata: {request_id: other}}}

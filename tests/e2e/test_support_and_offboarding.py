@@ -11,6 +11,7 @@ SUPPORT = {
     "replacement_charged_customer": "FAILED",
     "ticket_still_open": "FAILED",
     "helpdesk_unavailable": "INCONCLUSIVE",
+    "ai_intent_from_transcript": "VERIFIED",
 }
 OFFBOARDING = {
     "fully_revoked": "VERIFIED",
@@ -66,3 +67,10 @@ def test_offboarding_names_the_system_still_granted() -> None:
         pytest.skip(str(exc))
     check = next(c for c in r["checks"] if c["check_id"] == "required_systems_revoked")
     assert check["observed"] == ["git"]
+
+
+def test_ai_variant_labels_derivation_and_uses_no_model_for_verification() -> None:
+    r = support.run_scenario("ai_intent_from_transcript").receipt_json
+    assert {o["intent_origin"]["kind"] for o in r["outcomes"]} == {"ai_extracted"}
+    assert any("extracted by a model" in x for x in r["limitations"])
+    assert r["method"] == "DETERMINISTIC"
