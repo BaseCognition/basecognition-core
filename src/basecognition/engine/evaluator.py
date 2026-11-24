@@ -210,9 +210,9 @@ class ContractEvaluator:
                 )
             not_before = self._not_before(instance)
             if not_before is not None:
-                if env.resource_time is None:
+                if env.resource_time is None and not env.time_filtered:
                     return _EvidenceStatus(_EvState.UNUSABLE, "resource_time_unknown")
-                if env.resource_time < not_before:
+                if env.resource_time is not None and env.resource_time < not_before:
                     return _EvidenceStatus(_EvState.UNUSABLE, "stale_record")
         if spec.max_age is not None:
             age = ctx.now - env.collected_at
@@ -333,6 +333,16 @@ class ContractEvaluator:
                 "Baseline state was not captured before execution: " + ", ".join(missing_baseline),
             )
         if missing_inputs:
+            awaiting_event = all(
+                (spec := self.contract.inputs.get(n)) is not None and spec.from_event is not None
+                for n in missing_inputs
+            )
+            if awaiting_event and not ctx.final:
+                return result(
+                    AssertionVerdict.PENDING,
+                    "awaiting_event_input",
+                    f"Waiting for an observed event to supply: {', '.join(missing_inputs)}",
+                )
             return result(
                 AssertionVerdict.UNKNOWN,
                 "missing_input",

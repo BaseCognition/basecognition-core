@@ -1,0 +1,39 @@
+schema_version: 1
+kind: composite
+id: composite.customer_replacement_resolved
+version: 1.0.0
+description: >-
+  Customer support: the task-linked ticket is solved/closed AND a task-linked replacement
+  order for the right customer and items exists within the authorized charge. Shipment of the
+  replacement is an optional, separately reported outcome.
+inputs:
+  ticket_id: {type: string}
+  task_key: {type: string}
+  original_order_id: {type: string}
+  expected_items: {type: object}
+  authorized_charge_minor: {type: integer, minimum: 0}
+  requested_at: {type: timestamp}
+children:
+  - outcome_id: ticket
+    contract: zendesk.ticket_closed@1.0.0
+    inputs:
+      ticket_id: {ref: inputs.ticket_id}
+      task_key: {ref: inputs.task_key}
+      accepted_statuses: {value: [solved, closed]}
+  - outcome_id: replacement
+    contract: shopify.replacement_order_created@1.0.0
+    inputs:
+      original_order_id: {ref: inputs.original_order_id}
+      task_key: {ref: inputs.task_key}
+      expected_items: {ref: inputs.expected_items}
+      authorized_charge_minor: {ref: inputs.authorized_charge_minor}
+      requested_at: {ref: inputs.requested_at}
+  - outcome_id: shipment
+    contract: shopify.fulfillment_created@1.0.0
+    required: false
+    inputs:
+      expected_items: {ref: inputs.expected_items}
+      accepted_statuses: {value: [success, open]}
+      requested_at: {ref: inputs.requested_at}
+limitations:
+  - A solved ticket and a replacement order do not establish customer satisfaction or package delivery.

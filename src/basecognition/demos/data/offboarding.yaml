@@ -1,0 +1,42 @@
+# Demo 2: enterprise offboarding. Synthetic local portal + disposable PostgreSQL only.
+description: An agent is asked to revoke an employee's access; it reports success.
+registered_at: "2026-11-24T12:00:00Z"
+employee: {id: E-1001, name: "Sam Example"}
+required_systems: [crm, payroll, git]
+before: {status: active, apps: {crm: active, payroll: active, git: active}}
+scenarios:
+  fully_revoked:
+    summary: Account disabled, every required system revoked in the portal, no active DB grants.
+    expected: VERIFIED
+    after: {status: disabled, apps: {crm: revoked, payroll: revoked, git: revoked}}
+    db_active: []
+  one_app_still_granted:
+    summary: The agent reports success but git access is still active.
+    expected: FAILED
+    after: {status: disabled, apps: {crm: revoked, payroll: revoked, git: active}}
+    db_active: []
+  database_grant_remaining:
+    summary: The portal looks clean but the permissions database still has an active grant.
+    expected: FAILED
+    after: {status: disabled, apps: {crm: revoked, payroll: revoked, git: revoked}}
+    db_active: [payroll]
+  already_disabled_before_task:
+    summary: The account was already disabled before the task; the agent's claim that it revoked access is not established.
+    expected: FAILED
+    before: {status: disabled, apps: {crm: revoked, payroll: revoked, git: revoked}}
+    after: {status: disabled, apps: {crm: revoked, payroll: revoked, git: revoked}}
+    db_active: []
+  selector_drift:
+    summary: The portal UI changed (selector drift); revocation cannot be established.
+    expected: INCONCLUSIVE
+    force_final: true
+    drift: true
+    after: {status: disabled, apps: {crm: revoked, payroll: revoked, git: revoked}}
+    db_active: []
+  portal_unreachable:
+    summary: The internal portal is down; the receipt does not claim every permission is revoked.
+    expected: INCONCLUSIVE
+    force_final: true
+    down: true
+    after: {status: disabled, apps: {crm: revoked, payroll: revoked, git: revoked}}
+    db_active: []

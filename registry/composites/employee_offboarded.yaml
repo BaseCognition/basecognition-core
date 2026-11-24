@@ -1,0 +1,25 @@
+schema_version: 1
+kind: composite
+id: composite.employee_offboarded
+version: 1.0.0
+description: >-
+  Offboarding: portal access revoked for every required system (browser evidence with a
+  pre-execution baseline) and no active grants remain in the permissions database (SQL).
+inputs:
+  employee_id: {type: string}
+  required_systems: {type: string_list}
+  db_params: {type: object, description: "{employee_id: ...} for the approved grants query"}
+children:
+  - outcome_id: portal_access
+    contract: portal.employee_access_revoked@1.0.0
+    inputs:
+      employee_id: {ref: inputs.employee_id}
+      required_systems: {ref: inputs.required_systems}
+  - outcome_id: database_grants
+    contract: postgres.query_assertion_passed@1.0.0
+    inputs:
+      template: {value: active_grants_for_employee}
+      params: {ref: inputs.db_params}
+      expected_scalar: {value: 0}
+limitations:
+  - Only the enumerated systems and the configured grants table are verified; other systems may still grant access.

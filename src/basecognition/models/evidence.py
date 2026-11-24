@@ -73,6 +73,9 @@ class EvidenceEnvelope(StrictModel):
     correlation: CorrelationInfo = CorrelationInfo(status=CorrelationStatus.NOT_APPLICABLE)
     error: EvidenceError | None = None
     provenance: Provenance
+    #: True when the provider itself applied the request's ``not_before`` bound to every record
+    #: (bounded searches); otherwise the engine requires ``resource_time``.
+    time_filtered: bool = False
     #: Records the provider looked at but rejected (stale, uncorrelated, wrong account), summarized.
     rejected: list[dict[str, JSONValue]] = Field(default_factory=list)
 

@@ -1,0 +1,48 @@
+schema_version: 1
+id: portal.employee_access_revoked
+version: 1.0.0
+claim_type: state_transition
+description: >-
+  Demo contract (not one of the 25 application templates): verify via a read-only portal
+  session that an employee's account is disabled and every required system shows access
+  revoked, and that the account was active in the baseline captured before execution.
+inputs:
+  employee_id: {type: string, pattern: "^E-[0-9]+$"}
+  required_systems: {type: string_list}
+evidence:
+  - id: before
+    provider: browser
+    connection: portal_read
+    operation: employee_access
+    parameters: {employee_id: {ref: inputs.employee_id}}
+    baseline: true
+  - id: now
+    provider: browser
+    connection: portal_read
+    operation: employee_access
+    parameters: {employee_id: {ref: inputs.employee_id}}
+    correlation: resource_bound
+assertions:
+  - id: correct_employee
+    scope: intent
+    requires: [now]
+    expression: evidence.now.employee_id == inputs.employee_id
+  - id: account_disabled
+    scope: intent
+    requires: [now]
+    expression: evidence.now.account_status == "disabled"
+    observe: evidence.now.account_status
+  - id: required_systems_revoked
+    scope: intent
+    requires: [now]
+    expression: inputs.required_systems.all(s, evidence.now.apps.exists(a, a.app == s && a.access == "revoked"))
+    observe: inputs.required_systems.filter(s, !evidence.now.apps.exists(a, a.app == s && a.access == "revoked"))
+  - id: revoked_during_task
+    scope: action
+    requires: [now]
+    expression: baseline.before.account_status == "active" && evidence.now.account_status == "disabled"
+    observe: baseline.before.account_status
+temporal: {deadline_after: 1h, poll_interval: 30s, max_attempts: 60}
+limitations:
+  - The portal shows what its UI displays; it may lag backend identity systems.
+  - The baseline shows the change happened during the task window, not which actor made it.

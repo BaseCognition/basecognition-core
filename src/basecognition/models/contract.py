@@ -144,6 +144,9 @@ class ContractTemplate(StrictModel):
     correlation: CorrelationPolicy = CorrelationPolicy()
     temporal: TemporalPolicy = TemporalPolicy()
     aliases: list[OperationAlias] = Field(default_factory=list)
+    #: Operations whose (untrusted) events may feed from_event inputs, without resolving to this
+    #: contract (avoids ambiguous alias resolution).
+    event_aliases: list[OperationAlias] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
 
     @property

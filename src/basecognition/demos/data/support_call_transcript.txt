@@ -1,0 +1,6 @@
+[synthetic transcript, fixture only]
+Agent: Thanks for calling Acme support, how can I help?
+Customer: My desk lamp order, 4001, never arrived. The tracking stopped a week ago.
+Agent: I'm sorry about that. I can send you a replacement lamp at no charge.
+Customer: Yes please, just the one lamp. And close the ticket once it's sorted.
+Agent: Done. I've created replacement order 4002 and resolved your ticket 77.

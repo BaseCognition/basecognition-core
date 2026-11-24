@@ -28,6 +28,8 @@ def main() -> None:
         if isinstance(c, CompositeContract):
             composites.append(c)
             continue
+        if "examples" in path.parts:
+            continue
         assert isinstance(c, ContractTemplate)
         required = [n for n, s in c.inputs.items() if s.required]
         providers = sorted({e.provider for e in c.evidence})

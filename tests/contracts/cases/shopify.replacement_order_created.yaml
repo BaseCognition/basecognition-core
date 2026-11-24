@@ -16,4 +16,5 @@ cases:
   unavailable: {expected: INCONCLUSIVE, final: true, patch: {shopify.failure: 503}}
   stale_old_order_reused: {expected: INCONCLUSIVE, patch: {shopify.orders.1.created_at: "2026-11-02T00:00:00Z"}}
   wrong_identity_not_task_linked: {expected: INCONCLUSIVE, patch: {shopify.orders.1.attributes: {original_order_id: "gid://shopify/Order/4001"}}}
-  missing_replacement_after_deadline: {expected: INCONCLUSIVE, evaluate_after: 1h, no_event: true}
+  negative_no_task_linked_order_after_deadline: {expected: FAILED, evaluate_after: 1h, no_event: true, patch: {shopify.orders.1.attributes: {}}}
+  pending_no_task_linked_order_yet: {expected: PENDING, no_event: true, patch: {shopify.orders.1.attributes: {}}}

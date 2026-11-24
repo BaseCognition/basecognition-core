@@ -131,7 +131,12 @@ def run_case(
             ["get_pull_request", "get_commit", "list_check_runs"],
         ),
         http("support_read", "zendesk", "acme.zendesk.com", ["get_ticket", "list_ticket_audits"]),
-        http("shop_read", "shopify", "acme.myshopify.com", ["get_order", "list_fulfillments"]),
+        http(
+            "shop_read",
+            "shopify",
+            "acme.myshopify.com",
+            ["get_order", "list_fulfillments", "find_orders_by_task_key"],
+        ),
         http(
             "mail_read",
             "gmail",

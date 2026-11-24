@@ -1,0 +1,44 @@
+# Demo 1: customer call resolution. Synthetic Zendesk/Shopify fixture data.
+description: A voice agent claims it created a replacement for a missing package and resolved the ticket.
+registered_at: "2026-11-24T12:00:00Z"
+intent:
+  ticket_id: "77"
+  task_key: call-2026-11-24-0042
+  original_order_id: "4001"
+  expected_items: {SKU-LAMP: 1}
+  authorized_charge_minor: 0
+  requested_at: "2026-11-24T12:00:00Z"
+base:
+  ticket: {id: 77, subject: "Package never arrived", status: solved, requester_id: 501, tags: [bc-call-2026-11-24-0042], created_at: "2026-11-24T11:58:00Z", updated_at: "2026-11-24T12:01:00Z"}
+  original: {id: "gid://shopify/Order/4001", created_at: "2026-11-10T09:00:00Z", total: "39.00", customer_id: "gid://shopify/Customer/7", items: {SKU-LAMP: 1}}
+  replacement: {id: "gid://shopify/Order/4002", created_at: "2026-11-24T12:00:50Z", total: "0.00", customer_id: "gid://shopify/Customer/7", items: {SKU-LAMP: 1}, attributes: {bc_task_key: call-2026-11-24-0042, original_order_id: "gid://shopify/Order/4001"}, fulfillments: []}
+scenarios:
+  replacement_created_shipping_pending:
+    summary: Ticket solved and replacement created; shipment not yet fulfilled (reported separately, not required).
+    expected: VERIFIED
+  replacement_created_and_shipped:
+    summary: Ticket solved, replacement created and fulfilled.
+    expected: VERIFIED
+    replacement: {fulfillments: [{id: "gid://shopify/Fulfillment/9", status: SUCCESS, created_at: "2026-11-24T12:01:30Z", items: {SKU-LAMP: 1}}]}
+  ticket_closed_no_replacement:
+    summary: The ticket was closed but no replacement order exists by the deadline.
+    expected: FAILED
+    evaluate_after: 31m
+    no_replacement: true
+  replacement_wrong_item:
+    summary: The replacement order contains a different product.
+    expected: FAILED
+    replacement: {items: {SKU-SHADE: 1}}
+  replacement_charged_customer:
+    summary: The replacement charges the customer although no charge was authorized (policy).
+    expected: FAILED
+    replacement: {total: "39.00"}
+  ticket_still_open:
+    summary: The agent said the ticket was resolved but it is still open.
+    expected: FAILED
+    ticket: {status: open}
+  helpdesk_unavailable:
+    summary: The help desk API is down; ticket state cannot be established.
+    expected: INCONCLUSIVE
+    force_final: true
+    zendesk_failure: 503

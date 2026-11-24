@@ -188,14 +188,13 @@ def test_action_only_scope_verified_with_intent_outside_scope() -> None:
 
 
 def test_missing_attempted_amount_is_unknown_not_substituted() -> None:
-    r = EVALUATOR.evaluate(
-        instance(attempted=None),
-        {"refund": refund_env(amount=10000), "refunds_for_request": list_env()},
-        LIVE,
-    )
-    assert verdicts(r)["attempted_amount_matches"] is V.UNKNOWN
-    assert scope(r, Scope.ACTION) is S.INCONCLUSIVE
-    assert r.status is S.INCONCLUSIVE
+    ev = {"refund": refund_env(amount=10000), "refunds_for_request": list_env()}
+    live = EVALUATOR.evaluate(instance(attempted=None), ev, LIVE)
+    assert verdicts(live)["attempted_amount_matches"] is V.PENDING  # event may still arrive
+    final = EVALUATOR.evaluate(instance(attempted=None), ev, FINAL)
+    assert verdicts(final)["attempted_amount_matches"] is V.UNKNOWN
+    assert scope(final, Scope.ACTION) is S.INCONCLUSIVE
+    assert final.status is S.INCONCLUSIVE
 
 
 def test_pending_processor_status_is_pending_then_inconclusive_at_deadline() -> None:

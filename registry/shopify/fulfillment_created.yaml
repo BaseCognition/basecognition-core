@@ -4,7 +4,7 @@ version: 1.0.0
 claim_type: state_transition
 description: Verify a fulfillment created after the request covers the expected items with an accepted status.
 inputs:
-  order_id: {type: string}
+  order_id: {type: string, from_event: result_hint.order_id}
   expected_items: {type: object}
   accepted_statuses: {type: string_list}
   requested_at: {type: timestamp}
@@ -25,5 +25,7 @@ assertions:
 temporal: {deadline_after: 48h, poll_interval: 10m, max_attempts: 300, transient_at_deadline: fail}
 aliases:
   - {provider: shopify, operation: create_fulfillment}
+event_aliases:
+  - {provider: shopify, operation: create_replacement_order}
 limitations:
   - A fulfillment record is not proof the package reached the recipient.

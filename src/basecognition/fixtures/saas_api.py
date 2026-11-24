@@ -75,6 +75,26 @@ class ShopifyFixtureAPI(_Base):
         query = str(body.get("query", ""))
         if "mutation" in query:
             return _json(400, {"errors": [{"message": "fixture refuses mutations"}]})
+        if "orders(" in query:
+            q = str(body.get("variables", {}).get("q", ""))
+            key = q.removeprefix("tag:'bc:").removesuffix("'")
+            hits = [
+                o
+                for o in self.orders.values()
+                if f"bc:{key}" in o.get("tags", [])
+                or o.get("attributes", {}).get("bc_task_key") == key
+            ]
+            return _json(
+                200,
+                {
+                    "data": {
+                        "orders": {
+                            "nodes": [_order_json(o) for o in hits],
+                            "pageInfo": {"hasNextPage": False},
+                        }
+                    }
+                },
+            )
         order = self.orders.get(body.get("variables", {}).get("id"))
         if order is None:
             return _json(200, {"data": {"order": None}})
@@ -103,42 +123,32 @@ class ShopifyFixtureAPI(_Base):
                     }
                 },
             )
-        return _json(
-            200,
-            {
-                "data": {
-                    "order": {
-                        "id": order["id"],
-                        "name": order.get("name", "#1001"),
-                        "createdAt": order["created_at"],
-                        "cancelledAt": order.get("cancelled_at"),
-                        "cancelReason": order.get("cancel_reason"),
-                        "displayFinancialStatus": order.get("financial_status", "PAID"),
-                        "displayFulfillmentStatus": order.get("fulfillment_status", "UNFULFILLED"),
-                        "currencyCode": order.get("currency", "USD"),
-                        "tags": order.get("tags", []),
-                        "totalPriceSet": {
-                            "shopMoney": {
-                                "amount": order["total"],
-                                "currencyCode": order.get("currency", "USD"),
-                            }
-                        },
-                        "customer": {"id": order["customer_id"]}
-                        if order.get("customer_id")
-                        else None,
-                        "customAttributes": [
-                            {"key": k, "value": v} for k, v in order.get("attributes", {}).items()
-                        ],
-                        "lineItems": {
-                            "nodes": [
-                                {"sku": s, "quantity": q} for s, q in order.get("items", {}).items()
-                            ],
-                            "pageInfo": {"hasNextPage": False},
-                        },
-                    }
-                }
-            },
-        )
+        return _json(200, {"data": {"order": _order_json(order)}})
+
+
+def _order_json(order: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": order["id"],
+        "name": order.get("name", "#1001"),
+        "createdAt": order["created_at"],
+        "cancelledAt": order.get("cancelled_at"),
+        "cancelReason": order.get("cancel_reason"),
+        "displayFinancialStatus": order.get("financial_status", "PAID"),
+        "displayFulfillmentStatus": order.get("fulfillment_status", "UNFULFILLED"),
+        "currencyCode": order.get("currency", "USD"),
+        "tags": order.get("tags", []),
+        "totalPriceSet": {
+            "shopMoney": {"amount": order["total"], "currencyCode": order.get("currency", "USD")}
+        },
+        "customer": {"id": order["customer_id"]} if order.get("customer_id") else None,
+        "customAttributes": [
+            {"key": k, "value": v} for k, v in order.get("attributes", {}).items()
+        ],
+        "lineItems": {
+            "nodes": [{"sku": s, "quantity": q} for s, q in order.get("items", {}).items()],
+            "pageInfo": {"hasNextPage": False},
+        },
+    }
 
 
 class GmailFixtureAPI(_Base):

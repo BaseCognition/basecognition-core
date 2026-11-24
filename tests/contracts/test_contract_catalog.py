@@ -61,7 +61,11 @@ _COUNTER = iter(range(100_000))
 
 def test_catalog_has_exactly_25_application_templates() -> None:
     root = bundled_registry_path()
-    templates = [load_contract_file(p) for p in root.rglob("*.yaml") if "composites" not in p.parts]
+    templates = [
+        load_contract_file(p)
+        for p in root.rglob("*.yaml")
+        if "composites" not in p.parts and "examples" not in p.parts
+    ]
     assert len(templates) == 25
     assert all(isinstance(t, ContractTemplate) for t in templates)
 
@@ -70,7 +74,7 @@ def test_every_template_has_required_case_categories() -> None:
     root = bundled_registry_path()
     covered = {s["contract"].split("@")[0]: s["cases"] for _, s in SUITES}
     for path in root.rglob("*.yaml"):
-        if "composites" in path.parts:
+        if "composites" in path.parts or "examples" in path.parts:
             continue
         contract = load_contract_file(path)
         cases = covered.get(contract.id)

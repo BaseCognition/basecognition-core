@@ -19,6 +19,12 @@ evidence:
     connection: shop_read
     operation: get_order
     parameters: {order_id: {ref: inputs.original_order_id}}
+  - id: task_orders
+    provider: shopify
+    connection: shop_read
+    operation: find_orders_by_task_key
+    require_complete: true
+    correlation: task_bound
   - id: replacement
     provider: shopify
     connection: shop_read
@@ -27,6 +33,12 @@ evidence:
     correlation: task_bound
     require_complete: true
 assertions:
+  - id: task_linked_replacement_exists
+    scope: action
+    requires: [task_orders]
+    expression: size(evidence.task_orders.records) >= 1
+    transient_when: size(evidence.task_orders.records) == 0
+    observe: evidence.task_orders.records.map(o, o.order_id)
   - id: replacement_found
     scope: action
     requires: [replacement]
@@ -56,7 +68,7 @@ assertions:
     requires: [replacement]
     expression: evidence.replacement.cancelled_at == null
 correlation: {require_task_link: true, task_key: {ref: inputs.task_key}, not_before: {ref: inputs.requested_at}}
-temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120}
+temporal: {deadline_after: 30m, poll_interval: 15s, max_attempts: 120, transient_at_deadline: fail}
 aliases:
   - {provider: shopify, operation: create_replacement_order}
 limitations:

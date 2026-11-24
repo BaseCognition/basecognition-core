@@ -288,8 +288,18 @@ class EvidenceCollector:
                 else:
                     value = None
                 if value is None:
+                    event_fed = (
+                        root == "inputs"
+                        and (spec_in := contract.inputs.get(rest)) is not None
+                        and spec_in.from_event is not None
+                    )
                     raise ProviderError(
-                        EvidenceErrorCode.INVALID_REQUEST, f"parameter {name!r} has no bound value"
+                        EvidenceErrorCode.INCOMPLETE
+                        if event_fed
+                        else EvidenceErrorCode.INVALID_REQUEST,
+                        f"parameter {name!r} has no bound value"
+                        + (" yet (awaiting an observed event)" if event_fed else ""),
+                        retriable=event_fed,
                     )
                 out[name] = value
             else:

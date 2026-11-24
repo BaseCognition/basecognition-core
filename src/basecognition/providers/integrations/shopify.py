@@ -10,6 +10,7 @@ live-tested** and must be re-verified when the pinned version changes.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -39,6 +40,20 @@ ORDER_QUERY = """query BcOrder($id: ID!) {
     customer { id }
     customAttributes { key value }
     lineItems(first: 100) { nodes { sku quantity } pageInfo { hasNextPage } }
+  }
+}"""
+
+TASK_ORDERS_QUERY = """query BcTaskOrders($q: String!) {
+  orders(first: 50, query: $q) {
+    nodes {
+      id name createdAt cancelledAt cancelReason displayFinancialStatus displayFulfillmentStatus
+      currencyCode tags
+      totalPriceSet { shopMoney { amount currencyCode } }
+      customer { id }
+      customAttributes { key value }
+      lineItems(first: 100) { nodes { sku quantity } pageInfo { hasNextPage } }
+    }
+    pageInfo { hasNextPage }
   }
 }"""
 
@@ -126,6 +141,13 @@ class ShopifyProvider:
                     correlation="task_bound",
                 ),
                 OperationManifest(
+                    operation_id="find_orders_by_task_key",
+                    description="Search orders tagged bc:<trusted task key> (bounded).",
+                    output="{records}",
+                    establishes_completeness=True,
+                    correlation="task_bound",
+                ),
+                OperationManifest(
                     operation_id="list_fulfillments",
                     parameters={"order_id": "string"},
                     output="{records}",
@@ -139,8 +161,10 @@ class ShopifyProvider:
     ) -> EvidenceEnvelope:
         fixture = context.connection.transport is not None
         try:
-            order_id = _gid("Order", require_str(request.typed_parameters, "order_id"))
             path = f"/admin/api/{API_VERSION}/graphql.json"
+            if request.operation_id == "find_orders_by_task_key":
+                return await self._task_orders(path, request, context, fixture)
+            order_id = _gid("Order", require_str(request.typed_parameters, "order_id"))
             async with GuardedHttpClient(
                 context, auth_header="X-Shopify-Access-Token", timeout=request.timeout_seconds
             ) as client:
@@ -221,3 +245,46 @@ class ShopifyProvider:
             return error_envelope(
                 request, context, exc, source_type=SOURCE, provider_version=VERSION, fixture=fixture
             )
+
+    async def _task_orders(
+        self, path: str, request: EvidenceRequest, context: CollectionContext, fixture: bool
+    ) -> EvidenceEnvelope:
+        key = request.task_key
+        if not key or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", key):
+            raise ProviderError(
+                EvidenceErrorCode.CORRELATION_UNESTABLISHED,
+                "no usable trusted task key for an order search",
+            )
+        async with GuardedHttpClient(
+            context, auth_header="X-Shopify-Access-Token", timeout=request.timeout_seconds
+        ) as client:
+            raw = await client.post_graphql(path, TASK_ORDERS_QUERY, {"q": f"tag:'bc:{key}'"})
+        orders = (raw or {}).get("orders") or {}
+        nodes = orders.get("nodes")
+        if not isinstance(nodes, list):
+            raise ProviderError(EvidenceErrorCode.SCHEMA_MISMATCH, "unexpected orders shape")
+        records = [normalize_order(n) for n in nodes]
+        linked = [
+            r
+            for r in records
+            if f"bc:{key}" in r["tags"] or r["attributes"].get("bc_task_key") == key
+        ]
+        if request.not_before is not None:
+            linked = [r for r in linked if _dt(r["created_at"]) >= request.not_before]
+        complete = not (orders.get("pageInfo") or {}).get("hasNextPage", False)
+        env = envelope(
+            request,
+            context,
+            source_type=SOURCE,
+            provider_version=VERSION,
+            data={"records": linked, "count": len(linked)},
+            source_identity=context.connection.account_identity,
+            record_ids=[r["order_id"] for r in linked],
+            completeness=Completeness.COMPLETE if complete else Completeness.PARTIAL,
+            correlation=CorrelationInfo(
+                status=CorrelationStatus.TASK_BOUND, method="order search tag bc:<task key>"
+            ),
+            api_version=API_VERSION,
+            fixture=fixture,
+        )
+        return env.model_copy(update={"time_filtered": request.not_before is not None})

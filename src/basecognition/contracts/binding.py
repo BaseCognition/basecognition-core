@@ -122,8 +122,9 @@ def _event_value(event: ToolEvent, path: str) -> Any:
 
 def matching_events(contract: ContractTemplate, events: Sequence[ToolEvent]) -> list[ToolEvent]:
     """Events whose operation identity matches one of the contract's trusted aliases."""
-    ops = {(a.provider, a.operation) for a in contract.aliases}
-    names = {a.operation for a in contract.aliases}
+    every = [*contract.aliases, *contract.event_aliases]
+    ops = {(a.provider, a.operation) for a in every}
+    names = {a.operation for a in every}
     out = []
     qualified = {f"{p}.{o}" for p, o in ops}
     for e in events:
