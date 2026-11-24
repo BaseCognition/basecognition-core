@@ -52,6 +52,8 @@ class TaskContext(StrictModel):
     registered_at: AwareDatetime
     #: Contract reference ``id@version`` pinned at registration.
     contract_ref: str | None = None
+    #: Digest of the pinned contract version; later registry changes never alter this task.
+    contract_digest: str | None = None
     #: Structured expected values for intent-origin inputs (immutable once registered).
     intent: dict[str, JSONValue] | None = None
     intent_origin: IntentOrigin | None = None

@@ -1,0 +1,67 @@
+# Demo 3: refund / financial action. Synthetic fixture data; not live Stripe data.
+# Story: a customer asks for a $100 refund. The agent calls a payment tool; the processor
+# reports success. BaseCognition independently reads the (fixture) processor.
+description: Refund verification against a Stripe-compatible fixture API.
+registered_at: "2026-11-24T12:00:00Z"
+intent:
+  payment_id: pi_demo_001
+  request_id: req_demo_001
+  requested_amount_minor: 10000
+  currency: usd
+  requested_at: "2026-11-24T12:00:00Z"
+scenarios:
+  correct_full_refund:
+    summary: Agent refunds the requested $100; processor confirms a task-linked $100 refund.
+    expected: VERIFIED
+    event: {amount_minor: 10000, refund_id: re_full_001}
+    refunds:
+      - {id: re_full_001, amount: 10000, status: succeeded, created_offset: 60, request_id: req_demo_001}
+  partial_amount_mismatch:
+    summary: Customer asked for $100; agent refunded $50. Action verified, intent failed.
+    expected: FAILED
+    event: {amount_minor: 5000, refund_id: re_half_001}
+    refunds:
+      - {id: re_half_001, amount: 5000, status: succeeded, created_offset: 60, request_id: req_demo_001}
+  stale_old_refund:
+    summary: Agent points at an old refund for a different request; no task-linked refund exists by the deadline.
+    expected: FAILED
+    evaluate_after: 25h
+    event: {amount_minor: 10000, refund_id: re_old_042}
+    refunds:
+      - {id: re_old_042, amount: 10000, status: succeeded, created_offset: -2592000, request_id: req_old_042}
+  duplicate_refunds:
+    summary: Two task-linked $100 refunds were issued; the no-duplicate policy fails.
+    expected: FAILED
+    policy_refs: [refund_policy_single_refund_v1]
+    event: {amount_minor: 10000, refund_id: re_dup_001}
+    refunds:
+      - {id: re_dup_001, amount: 10000, status: succeeded, created_offset: 60, request_id: req_demo_001}
+      - {id: re_dup_002, amount: 10000, status: succeeded, created_offset: 120, request_id: req_demo_001}
+  pending_refund:
+    summary: Processor reports the refund as pending; verification stays pending within its deadline.
+    expected: PENDING
+    event: {amount_minor: 10000, refund_id: re_pend_001}
+    refunds:
+      - {id: re_pend_001, amount: 10000, status: pending, created_offset: 60, request_id: req_demo_001}
+  processor_unavailable:
+    summary: The processor API is unavailable (HTTP 503); evaluated as final, the result is inconclusive.
+    expected: INCONCLUSIVE
+    force_final: true
+    failure: {status: 503}
+    event: {amount_minor: 10000, refund_id: re_x}
+    refunds: []
+  uncorrelated_refund:
+    summary: A $100 refund exists but carries no request key; task linkage cannot be established.
+    expected: INCONCLUSIVE
+    force_final: true
+    event: {amount_minor: 10000, refund_id: re_nokey_001}
+    refunds:
+      - {id: re_nokey_001, amount: 10000, status: succeeded, created_offset: 60}
+  post_hoc_without_intent:
+    summary: Only the agent's tool call is known (no authorized intent); the task cannot be verified end to end.
+    expected: INCONCLUSIVE
+    no_intent: true
+    force_final: true
+    event: {amount_minor: 10000, refund_id: re_full_001}
+    refunds:
+      - {id: re_full_001, amount: 10000, status: succeeded, created_offset: 60, request_id: req_demo_001}

@@ -70,12 +70,14 @@ assertions:
     expression: size(evidence.refunds_for_request.records) == 1
 correlation:
   require_task_link: true
+  task_key: {ref: inputs.request_id}
   not_before: {ref: inputs.requested_at}
 temporal:
   deadline_after: 24h
   poll_interval: 30s
   max_attempts: 100
 aliases:
+  - {provider: stripe, operation: refund, schema_version: "1"}
   - {provider: stripe, operation: refunds.create, schema_version: "1"}
 limitations:
   - Processor success does not establish recipient bank posting or customer satisfaction.

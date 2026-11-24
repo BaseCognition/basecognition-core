@@ -38,10 +38,21 @@ from basecognition.models.receipt import AssertionResult, ScopeResult
 
 @dataclass(frozen=True)
 class EvaluationContext:
-    """Fixed inputs to an evaluation. ``final`` means no more evidence will be awaited."""
+    """Fixed inputs to an evaluation.
+
+    ``final``: no more evidence will be awaited (deadline passed *or* polling budget exhausted).
+    ``deadline_passed``: the contractual deadline itself has passed. Only a passed deadline can
+    turn authoritative absence or a still-transient state into FAIL; an exhausted budget before
+    the deadline yields UNKNOWN (insufficient evidence).
+    """
 
     now: datetime
     final: bool
+    deadline_passed: bool | None = None
+
+    @property
+    def past_deadline(self) -> bool:
+        return self.final if self.deadline_passed is None else self.deadline_passed
 
 
 class _EvState(StrEnum):
@@ -277,6 +288,19 @@ class ContractEvaluator:
                 "intent_not_authoritative",
                 "No authorized original intent was supplied for this outcome.",
             )
+        if a.scope is Scope.INTENT:
+            derived = sorted(
+                n
+                for n in main.referenced_inputs
+                if instance.input_origins.get(n) not in AUTHORITATIVE_INTENT_ORIGINS
+                and instance.pinned_inputs.get(n) is not None
+            )
+            if derived:
+                return result(
+                    AssertionVerdict.NOT_ASSESSED,
+                    "intent_input_not_authoritative",
+                    f"Expected value(s) not from authorized intent: {', '.join(derived)}",
+                )
         missing_inputs = sorted(
             n for n in main.referenced_inputs if instance.pinned_inputs.get(n) is None
         )
@@ -293,6 +317,12 @@ class ContractEvaluator:
         unusable = [s for s in states if s.state is _EvState.UNUSABLE]
         waiting = [s for s in states if s.state is _EvState.WAIT]
         if absent:
+            if ctx.final and not ctx.past_deadline:
+                return result(
+                    AssertionVerdict.UNKNOWN,
+                    "budget_exhausted_record_absent",
+                    "No matching record yet; polling budget ended before the deadline.",
+                )
             if ctx.final:
                 return result(
                     AssertionVerdict.FAIL,
@@ -317,7 +347,7 @@ class ContractEvaluator:
                 if t.outcome is EvalOutcome.TRUE:
                     if not ctx.final:
                         return result(AssertionVerdict.PENDING, "transient_state")
-                    if self.contract.temporal.transient_at_deadline == "fail":
+                    if self.contract.temporal.transient_at_deadline == "fail" and ctx.past_deadline:
                         return result(AssertionVerdict.FAIL, "deadline_missed_transient")
                     return result(AssertionVerdict.UNKNOWN, "deadline_exceeded_transient")
                 if t.outcome not in (EvalOutcome.FALSE, EvalOutcome.MISSING):

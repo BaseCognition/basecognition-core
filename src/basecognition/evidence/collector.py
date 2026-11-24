@@ -1,0 +1,264 @@
+"""Evidence planning and collection (§4.7).
+
+Turns a contract's evidence specs into calls to authorized read-only provider operations. Never
+raises for source problems: every failure becomes an evidence envelope with a typed error, so the
+engine can decide PENDING vs INCONCLUSIVE. Agent tool output is never used as evidence.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from collections.abc import Callable, Mapping
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+from basecognition.evidence.provider import (
+    CollectionContext,
+    ConnectionConfig,
+    ProviderError,
+    ProviderRegistry,
+)
+from basecognition.models.common import EvidenceErrorCode
+from basecognition.models.contract import ContractTemplate, EvidenceSpec, RefBinding
+from basecognition.models.evidence import (
+    EvidenceEnvelope,
+    EvidenceError,
+    EvidenceRequest,
+    Provenance,
+)
+from basecognition.models.instance import ContractInstance
+from basecognition.providers.base import request_digest
+from basecognition.security.secrets import SecretResolver, redact
+
+COLLECTION_TIMEOUT_SECONDS = 30.0
+
+
+def evidence_id_for(run_id: str, attempt: int, instance_id: str, spec_id: str) -> str:
+    h = hashlib.sha256(f"{run_id}|{attempt}|{instance_id}|{spec_id}".encode()).hexdigest()
+    return f"ev_{h[:24]}"
+
+
+class EvidenceCollector:
+    def __init__(
+        self,
+        providers: ProviderRegistry,
+        connections: Mapping[str, ConnectionConfig],
+        secrets: SecretResolver,
+        transports: Callable[[str], httpx.AsyncBaseTransport | None] = lambda _n: None,
+    ) -> None:
+        self.providers = providers
+        self.connections = connections
+        self.secrets = secrets
+        self.transports = transports
+
+    async def collect(
+        self,
+        contract: ContractTemplate,
+        instance: ContractInstance,
+        *,
+        run_id: str,
+        attempt: int,
+        now: datetime,
+    ) -> dict[str, EvidenceEnvelope]:
+        specs = [s for s in contract.evidence if not s.baseline]
+        results = await asyncio.gather(
+            *(self._collect_one(contract, instance, s, run_id, attempt, now) for s in specs)
+        )
+        return {s.id: env for s, env in zip(specs, results, strict=True)}
+
+    async def _collect_one(
+        self,
+        contract: ContractTemplate,
+        instance: ContractInstance,
+        spec: EvidenceSpec,
+        run_id: str,
+        attempt: int,
+        now: datetime,
+    ) -> EvidenceEnvelope:
+        ev_id = evidence_id_for(run_id, attempt, instance.instance_id, spec.id)
+        try:
+            params = self._bind(spec, instance)
+        except ProviderError as exc:
+            return self._failure(spec, ev_id, now, exc.code, str(exc), params={})
+        request = EvidenceRequest(
+            provider_id=spec.provider,
+            connection_id=spec.connection,
+            operation_id=spec.operation,
+            typed_parameters=params,
+            correlation_hints=dict(instance.correlation_hints),
+            task_key=instance.task_key,
+            not_before=self._not_before(contract, instance),
+        )
+        conn = self.connections.get(spec.connection)
+        if conn is None:
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.POLICY_DENIED,
+                f"connection {spec.connection!r} is not configured",
+                params,
+            )
+        if conn.provider_id != spec.provider:
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.POLICY_DENIED,
+                "connection belongs to a different provider",
+                params,
+            )
+        if spec.operation not in conn.allowed_operations:
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.POLICY_DENIED,
+                f"operation {spec.operation!r} is not allowed on this connection",
+                params,
+            )
+        provider = self.providers.get(spec.provider)
+        if provider is None:
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.POLICY_DENIED,
+                f"provider {spec.provider!r} is not registered",
+                params,
+            )
+        if provider.describe().operation(spec.operation) is None:
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.INVALID_REQUEST,
+                f"provider does not support {spec.operation!r}",
+                params,
+            )
+        ctx = CollectionContext(
+            task_id=instance.task_id,
+            namespace=instance.namespace,
+            run_id=run_id,
+            attempt=attempt,
+            spec_id=spec.id,
+            evidence_id=ev_id,
+            now=now,
+            deadline=instance.deadline,
+            connection=conn,
+            secrets=self.secrets,
+            transports=self.transports,
+        )
+        try:
+            env = await asyncio.wait_for(provider.collect(request, ctx), COLLECTION_TIMEOUT_SECONDS)
+        except TimeoutError:
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.TIMEOUT,
+                "evidence collection timed out",
+                params,
+                retriable=True,
+            )
+        except ProviderError as exc:
+            return self._failure(
+                spec, ev_id, now, exc.code, str(exc), params, retriable=exc.retriable
+            )
+        except Exception as exc:  # noqa: BLE001 - provider bugs must not crash verification
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.UNAVAILABLE,
+                f"provider error: {type(exc).__name__}",
+                params,
+                retriable=True,
+            )
+        if (env.provider_id, env.connection_id, env.operation, env.spec_id, env.evidence_id) != (
+            spec.provider,
+            spec.connection,
+            spec.operation,
+            spec.id,
+            ev_id,
+        ):
+            return self._failure(
+                spec,
+                ev_id,
+                now,
+                EvidenceErrorCode.SCHEMA_MISMATCH,
+                "provider returned evidence for a different request",
+                params,
+            )
+        return env
+
+    @staticmethod
+    def _bind(spec: EvidenceSpec, instance: ContractInstance) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for name, binding in spec.parameters.items():
+            if isinstance(binding, RefBinding):
+                root, _, rest = binding.ref.partition(".")
+                if root == "inputs":
+                    value = instance.pinned_inputs.get(rest)
+                elif root == "task" and rest == "task_id":
+                    value = instance.task_id
+                else:
+                    value = None
+                if value is None:
+                    raise ProviderError(
+                        EvidenceErrorCode.INVALID_REQUEST, f"parameter {name!r} has no bound value"
+                    )
+                out[name] = value
+            else:
+                out[name] = binding.value
+        return out
+
+    @staticmethod
+    def _not_before(contract: ContractTemplate, instance: ContractInstance) -> datetime | None:
+        b = contract.correlation.not_before
+        if b is None or b.input_name() is None:
+            return None
+        raw = instance.pinned_inputs.get(b.input_name() or "")
+        if not isinstance(raw, str):
+            return None
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+
+    def _failure(
+        self,
+        spec: EvidenceSpec,
+        ev_id: str,
+        now: datetime,
+        code: EvidenceErrorCode,
+        message: str,
+        params: dict[str, Any],
+        *,
+        retriable: bool = False,
+        fixture: bool | None = None,
+    ) -> EvidenceEnvelope:
+        if fixture is None:
+            conn = self.connections.get(spec.connection)
+            fixture = bool(conn is not None and conn.transport)
+        req = EvidenceRequest(
+            provider_id=spec.provider,
+            connection_id=spec.connection,
+            operation_id=spec.operation,
+            typed_parameters=params,
+        )
+        return EvidenceEnvelope(
+            evidence_id=ev_id,
+            spec_id=spec.id,
+            provider_id=spec.provider,
+            connection_id=spec.connection,
+            source_type=spec.provider,
+            source_identity=None,
+            operation=spec.operation,
+            collected_at=now,
+            data=None,
+            error=EvidenceError(code=code, message=redact(message)[:2000], retriable=retriable),
+            provenance=Provenance(
+                provider_version="collector", request_digest=request_digest(req), fixture=fixture
+            ),
+        )

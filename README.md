@@ -43,6 +43,50 @@ Context → Intent → Contract → Evidence → Verify → Receipt
 It does not plan, execute, retry, roll back or orchestrate business actions. Evidence polling is not
 action retry. It is not an agent evaluator, observability tool or LLM judge.
 
+## Quickstart (offline, no credentials)
+
+```bash
+uv sync --all-extras
+uv run basecognition demo refund                       # all refund scenarios
+uv run basecognition demo refund --scenario partial_amount_mismatch
+```
+
+The refund demo runs the real runtime (contract loader, provider adapter, evaluator, receipt
+store) against a local Stripe-compatible **fixture** API. The headline scenario: the customer
+asked for $100, the agent refunded $50, and the processor reported success. The receipt says
+**action VERIFIED, intent FAILED, overall FAILED**. Exit codes: 0 verified, 1 failed,
+2 usage/config error, 3 pending, 4 inconclusive, 5 unsupported.
+
+Using the Python service directly:
+
+```python
+from basecognition.app import build_service
+from basecognition.config import load_config
+
+svc = build_service(load_config("basecognition.yaml"))
+svc.register_task(task_id="task_456", contract="stripe.refund_completed@1.0.0",
+                  intent={"payment_id": "pi_123", "request_id": "req_9",
+                          "requested_amount_minor": 10000, "currency": "usd",
+                          "requested_at": "2026-11-24T12:00:00Z"})
+svc.ingest_event("task_456", {"event_id": "e1", "operation": "stripe.refund",
+                               "arguments": {"payment_id": "pi_123", "amount_minor": 5000}})
+receipt = svc.verify("task_456")
+print(receipt.status, [(c.check_id, c.verdict) for c in receipt.checks])
+```
+
+## Implemented so far
+
+* Strict typed models, canonical hashing, safe contract loader, versioned SQLite registry.
+* Deterministic evaluator on a restricted CEL dialect with explicit status truth tables.
+* Stripe read-side provider (fixture-tested only; **not live-tested**), guarded HTTP client
+  (host allowlist, SSRF checks, no redirects), secret handles and redaction.
+* Persisted runs, attempts, evidence snapshots and immutable receipts; deterministic replay.
+* CLI: `init`, `doctor`, `contracts list|show|validate|approve|deactivate`, `tasks register`,
+  `events ingest`, `verify`, `receipts show|export|replay`, `providers list`, `demo`.
+
+Everything else in the v1 scope (other connectors, the other four demos, REST, MCP, the SDK and
+the experimental compiler) is tracked in `docs/plan/PROGRESS.md`.
+
 ## Development
 
 ```bash

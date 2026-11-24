@@ -40,25 +40,27 @@ uv run pytest -q
 - [x] CI skeleton (.github/workflows/ci.yml): lint, type, unit tests on 3.12/3.13
 - [x] Hourly schedule created (scheduled task `trig_01XrvJHFN37fVA7Xtjf4o46k`, :29 every hour)
 
-### M1: Deterministic vertical slice (P0)
-- [ ] `models/`: strict Pydantic models: TaskContext, ToolEvent, ExpectedOutcome, ContractTemplate (+Input/Evidence/Assertion/Correlation/Temporal specs), ContractInstance, EvidenceRequest, EvidenceEnvelope, AssertionResult, OutcomeResult, VerificationReceipt; status enums (§8.1); scopes; claim types; intent origin kinds
-- [ ] `canonical.py`: canonical JSON + sha256 digests (ADR 0004) with tests (NaN rejection, ordering, timestamps)
-- [ ] `contracts/loader.py`: safe YAML with duplicate-key rejection, unknown-field rejection, schema_version check
-- [ ] `engine/expressions.py`: cel-python wrapper, subset limits, allowlist, error classification (ADR 0002) + exhaustive tests
-- [ ] `engine/aggregation.py`: explicit truth tables for assertion→outcome→receipt (§8.1) + table-driven + hypothesis property tests
-- [ ] `engine/evaluator.py`: evaluate contract instance against evidence snapshot (prereqs, required/optional, transient_when, completeness, correlation)
-- [ ] `contracts/registry.py`: versioned registry, statuses (draft/validated/approved/deprecated/revoked), digest conflict detection, alias resolution keyed by trusted provider+namespace+operation+schema version
-- [ ] `contracts/binding.py`: typed input binding, immutable ContractInstance
-- [ ] `evidence/provider.py`: EvidenceProvider protocol, ProviderManifest, CollectionContext, typed error classes, provider registry
-- [ ] `providers/generic/rest.py` (minimal) + `providers/integrations/stripe.py` normalization (fixture-backed via httpx MockTransport or local fixture server)
-- [ ] `intent/resolver.py`: structured intent path (no model), origin labelling; agent claims never authoritative
-- [ ] `storage/sqlite.py` + migrations (all tables in ADR 0004)
-- [ ] `receipts/`: generator + human renderer + replay from stored snapshot
-- [ ] `runtime/service.py`: application service (register_task, ingest_event, verify, get_receipt, replay)
-- [ ] `cli/`: `init`, `contracts list/show/validate`, `tasks register`, `events ingest`, `verify`, `receipts show/replay`, `demo refund --scenario ...`; exit codes 0/1/2/3/4/5
-- [ ] `registry/stripe/refund_completed.yaml` (v1.0.0)
-- [ ] Demo 3 scenarios: correct_100, mismatch_50 (action PASS / intent FAIL / overall FAILED), stale_old_refund, duplicate, pending, unavailable/uncorrelated
-- [ ] Security tests: no eval, malformed/duplicate-key YAML, agent cannot overwrite intent, missing evidence never VERIFIED, no model call when AI disabled
+### M1: Deterministic vertical slice (P0): DONE (2026-11-24)
+- [x] `models/`: strict models (task, event, expected outcome, contract/composite, instance, evidence, receipt, enums)
+- [x] `canonical.py`: canonical JSON + sha256 digests
+- [x] `contracts/loader.py`: safe YAML (duplicate keys, no python tags), JSON dup/NaN rejection, schema_version, size limit
+- [x] `engine/expressions.py`: cel-subset/1 wrapper (allowlists, limits, error classification, extension funcs)
+- [x] `engine/aggregation.py`: explicit truth tables + exhaustive + hypothesis property tests
+- [x] `engine/evaluator.py`: prereqs, absence vs missing, correlation, not_before staleness, max_age, transient/deadline vs budget, intent-authority gating per input
+- [x] `contracts/registry.py`: statuses + transitions + audit, digest conflicts, exact alias resolution, revocation
+- [x] `contracts/binding.py`: typed coercion, immutable ContractInstance, action inputs only from events, trusted task_key
+- [x] `contracts/validator.py`: static validation + lint (tautology, causation rules, unused, provider op checks)
+- [x] `evidence/provider.py` SDK (manifest, ConnectionConfig, CollectionContext, ProviderRegistry, typed errors) + `evidence/collector.py`
+- [x] `providers/generic/http.py` guarded client (allowlist, SSRF, no redirects, size/timeouts) + `providers/integrations/stripe.py`
+- [x] `fixtures/stripe_api.py` Stripe-compatible read-only fixture API (pagination, failures, auth)
+- [x] `intent`: structured path implemented inside binding/service (NL resolver is M5)
+- [x] `storage/sqlite.py` + migration 1 (all ADR-0004 tables, partial unique index for final receipts)
+- [x] `receipts/` generator, renderer; replay in service (digest-verified stored evidence, never contacts sources)
+- [x] `runtime/service.py`: register_task (role-gated intent, immutability), ingest_event (dedup), verify/run_attempt (runs, attempts, pending, deadline/budget), replay, admin transitions
+- [x] `cli/`: init, doctor, contracts list/show/validate/approve/deactivate, tasks register, events ingest, verify, receipts show/export/replay, providers list, demo; exit codes
+- [x] `registry/stripe/refund_completed.yaml` v1.0.0
+- [x] Demo 3: 8 scenarios (correct, mismatch, stale, duplicate, pending, unavailable, uncorrelated, post-hoc-no-intent), all matching expectations
+- [x] Security tests: no eval/exec/shell AST scan, SSRF matrix, redaction, secret handles, secrets never stored, agent cannot assert intent/approve, namespace isolation, tamper detection
 
 ### M2: Horizontal reuse (P0)
 - [ ] Generic REST provider complete (allowlist, SSRF guard incl. DNS/IP + redirect re-validation, pagination, bounded retries, auth refs)
@@ -67,7 +69,8 @@ uv run pytest -q
 - [ ] GitHub integration + PostgreSQL integration
 - [ ] Demo 4 (PR): positive, failing protected test, removed tests, stale green on other SHA, missing check
 - [ ] Demo 5 (migration): positive, missing rows, same-count-wrong-values, duplicate keys, unknown watermark → inconclusive
-- [ ] Event/correlation model, coverage, deterministic replay, persisted scheduler (injectable clock, backoff/jitter, deadlines, crash recovery, dedup), pending lifecycle
+- [x] Coverage, deterministic replay, pending lifecycle (manual re-verify), restart-safe runs, event dedup (done in M1)
+- [ ] Local worker loop (`worker run`): due-run polling with leases, bounded exponential backoff + jitter on rate limits, crash recovery tests; correlation model for events (source event ids, signatures) in webhook provider
 - [ ] Test proving Stripe/GitHub/Postgres share evaluator + receipt schema
 
 ### M3: Connectors and compositions (P0/P1)
@@ -103,16 +106,28 @@ uv run pytest -q
 - [ ] Release checklist, CHANGELOG, §21 final report
 
 ## Acceptance gates (§18)
-AC-01 [ ] AC-02 [ ] AC-03 [ ] AC-04 [ ] AC-05 [ ] AC-06 [ ] AC-07 [ ] AC-08 [ ]
+AC-01 [ ] AC-02 [ ] AC-03 [ ] AC-04 [ ] AC-05 [x] AC-06 [ ] AC-07 [ ] AC-08 [ ]
 AC-09 [ ] AC-10 [ ] AC-11 [ ] AC-12 [ ] AC-13 [ ] AC-14 [ ] AC-15 [ ]
 
 ## Next chunk
-Start M1, first half: `models/` (all core models + enums), `canonical.py`, `contracts/loader.py`,
-`engine/expressions.py`, `engine/aggregation.py` with their unit tests. Keep each module small and
-fully typed; aim for exhaustive tests on expressions and aggregation (they are trust-critical).
+M2 start: (1) `runtime/worker.py` + `basecognition worker run` with leases/backoff/jitter and tests
+using the injected clock; (2) generic REST provider (declarative reviewed operation templates,
+JSON-path mapping, pagination styles, using GuardedHttpClient); (3) SQL provider (psycopg,
+read-only txn, statement_timeout, row limit, approved templates) with a throwaway PostgreSQL
+cluster fixture (`initdb` under /usr/lib/postgresql/16/bin; skip if absent); (4) GitHub
+integration + CI-artifact command provider; (5) Demo 4 and Demo 5.
 
 ## Chunk log
 * **2026-11-24 (session start, M0):** Repo was empty. Created license, packaging (uv.lock), ADRs
   0001-0007, plan/traceability docs, README/CONTRIBUTING/SECURITY/CHANGELOG, CI workflow, package
   skeleton. Spiked cel-python 0.5.0 (semantics documented in ADR 0002). Commands: `uv lock`,
   `uv sync --all-extras`, `uv run pytest -q` → 1 passed; ruff/mypy results in commit message.
+* **2026-11-24 (M1 complete):** Implemented the full deterministic vertical slice (see M1 list).
+  Demo: `uv run basecognition demo refund` → 8/8 scenarios match expected statuses; mismatch
+  scenario gives action VERIFIED / intent FAILED / overall FAILED (exit 1). Gates via
+  `./scripts/gate.sh`: ruff OK, ruff format OK, mypy --strict OK (50 files), pytest 869 passed.
+  `uv build` wheel includes `basecognition/_registry`. Design notes: evaluator separates
+  deadline-passed from budget-exhausted (absence only FAILs after the deadline); receipts record
+  `evaluation_final`/`deadline_passed` so replay is exact; Stripe adapter distinguishes
+  unlinked refunds (correlation_unestablished → INCONCLUSIVE) from refunds linked to another
+  request (ignored).

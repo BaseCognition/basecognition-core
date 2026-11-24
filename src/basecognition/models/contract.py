@@ -92,6 +92,9 @@ class AssertionSpec(StrictModel):
 
 class CorrelationPolicy(StrictModel):
     require_task_link: bool = False
+    #: Input holding the trusted task correlation key (e.g. a request id the merchant stamps on
+    #: the source record). Providers match records against it; it is never taken from the agent.
+    task_key: RefBinding | None = None
     #: Records whose source creation time is before this instant cannot satisfy the claim.
     not_before: RefBinding | None = None
 
@@ -153,6 +156,11 @@ class ContractTemplate(StrictModel):
                 self._check_binding(binding, f"evidence {spec.id!r} parameter {pname!r}")
         if self.correlation.not_before is not None:
             self._check_binding(self.correlation.not_before, "correlation.not_before")
+        if self.correlation.task_key is not None:
+            self._check_binding(self.correlation.task_key, "correlation.task_key")
+            key_input = self.correlation.task_key.input_name()
+            if key_input is not None and self.inputs[key_input].origin == "action":
+                raise ValueError("correlation.task_key must not come from an action input")
         return self
 
     def _check_binding(self, binding: Binding, where: str) -> None:

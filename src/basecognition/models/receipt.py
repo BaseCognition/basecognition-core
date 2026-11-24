@@ -49,6 +49,7 @@ class ContractRef(StrictModel):
 
 class OutcomeResult(StrictModel):
     outcome_id: str
+    instance_id: str | None = None
     required: bool
     status: OutcomeStatus
     contract: ContractRef | None
@@ -76,6 +77,8 @@ class EvidenceSummary(StrictModel):
     fixture: bool = False
     digest: str
     available_for_replay: bool = True
+    #: Records the provider examined and rejected (ids and reasons only).
+    rejected: list[dict[str, str]] = Field(default_factory=list)
 
 
 class Coverage(StrictModel):
@@ -109,7 +112,11 @@ class VerificationReceipt(StrictModel):
     evaluated_at: AwareDatetime
     issued_at: AwareDatetime
     attempt: int = 1
+    #: True when no further attempts will be made (terminal receipt).
     final: bool
+    #: Exact evaluation context used (replay reuses it verbatim).
+    evaluation_final: bool
+    deadline_passed: bool
     previous_receipt_id: str | None = None
     replay_of: str | None = None
     #: Digest over the semantic content (excludes envelope metadata such as ids/issued_at).
