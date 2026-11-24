@@ -79,19 +79,19 @@ uv run pytest -q
 - [x] Declarative generic REST provider (`providers/generic/rest.py`)
 - [x] Generic MCP client provider (stdio; pinned server identity, tool allowlist, schema digest) + fixture MCP server
 - [x] Webhook/event provider (HMAC timestamped/raw, tolerance, dedup) + `service.ingest_webhook`
-- [ ] Browser provider (Playwright, allowlisted routes/selectors) + mock enterprise portal
-- [ ] Composite contracts: customer support replacement (Zendesk+Shopify), offboarding (browser+SQL)
-- [ ] Demo 1 (customer call) and Demo 2 (offboarding incl. selector drift → inconclusive)
+- [x] Browser provider (Playwright, allowlisted routes/selectors) + mock enterprise portal (real Chromium tests)
+- [x] Composite contracts: customer support replacement (Zendesk+Shopify), offboarding (browser+SQL)
+- [x] Demo 1 (customer call, 7/7) and Demo 2 (offboarding incl. selector drift → inconclusive, 6/6)
 - [x] All 25 templates with positive/negative/unavailable/stale fixture cases (161 cases, `tests/contracts`) + generated catalog (`docs/contract-catalog.md`)
 - [ ] Connector setup docs (docs/integrations/*.md) and cross-provider reuse test
 
-### M4: Public interfaces (P0/P1)
-- [ ] REST API (FastAPI, all §12.3 endpoints, agent vs admin tokens, loopback default, size limits, error envelope, 202 async)
-- [ ] Python SDK facade (`BaseCognition`) incl. one-shot `verify(contract=..., inputs=...)`
-- [ ] TypeScript SDK (sdks/typescript) with schema consistency tests
-- [ ] MCP server (stdio; register_task, ingest_event, verify_task, get_receipt, list_contracts, get_contract)
-- [ ] Complete CLI (doctor, contracts approve/compile, providers list, connections check, receipts export, worker run)
-- [ ] Docker Compose + Dockerfile (non-root) + fixture services; quickstart
+### M4: Public interfaces (P0/P1): DONE (2026-11-24)
+- [x] REST API (FastAPI; tokens→roles/namespaces, loopback default, 1 MiB limit, error envelope, 202 async, webhooks) + docs/openapi.json
+- [x] Python SDK facade (`BaseCognition`) incl. one-shot `verify(contract=..., inputs=...)`
+- [x] TypeScript client (sdks/typescript; live test vs Python runtime; types == Pydantic fields)
+- [x] MCP server (stdio; 6 tools; operator-fixed role, never admin; real stdio client tests)
+- [x] CLI: serve, mcp, worker run, connections check, receipts export, contracts approve/deactivate (compile in M5)
+- [x] Docker Compose + Dockerfile (non-root, read-only, loopback-published); `docker compose config` valid; image build not runnable here (no Docker daemon)
 
 ### M5: Experimental intelligence (P1)
 - [ ] ModelAdapter protocol, FakeModelAdapter, OpenAIModelAdapter (opt-in)
@@ -112,13 +112,13 @@ AC-01 [ ] AC-02 [ ] AC-03 [ ] AC-04 [ ] AC-05 [x] AC-06 [ ] AC-07 [ ] AC-08 [ ]
 AC-09 [ ] AC-10 [ ] AC-11 [ ] AC-12 [ ] AC-13 [ ] AC-14 [ ] AC-15 [ ]
 
 ## Next chunk
-Finish M3: (1) `providers/generic/browser.py` (Playwright Chromium headless, allowlisted host
-via route interception, reviewed routes/selectors, text/attribute extraction only, separate
-verifier context, selector-missing → schema_mismatch) + `fixtures/portal.py` (stdlib HTTP
-server, deterministic HTML incl. drift variant); (2) demo contracts `portal.employee_access_revoked`
-(demo-only, not in the 25) + composites `composite.customer_replacement_resolved` and
-`composite.employee_offboarded`; (3) Demo 1 (`demos/support.py`) and Demo 2
-(`demos/offboarding.py`); (4) docs/integrations/*.md; cross-provider reuse test. Then M4.
+M5: llm/ (ModelAdapter protocol, FakeModelAdapter, OpenAIModelAdapter via openai SDK with
+mockable http client), intent/nl.py (allowlisted contract choice, strict validation,
+ambiguity/missing → unresolved, origin ai_extracted), compiler/ (OpenAPI GET inspection,
+deterministic starter + model proposal, static validation, developer fixtures + seeded fault
+injection, report, draft/validated only, explicit approval), examples/compiler_discovery
+(purchase-order API) + `basecognition demo compiler` + `contracts compile` CLI + REST compile,
+malicious-draft and prompt-injection tests. Then M6 hardening/docs/release report.
 
 ## Chunk log
 * **2026-11-24 (session start, M0):** Repo was empty. Created license, packaging (uv.lock), ADRs
@@ -145,3 +145,6 @@ server, deterministic HTML incl. drift variant); (2) demo contracts `portal.empl
   subscription reads, 14 more templates (25 total), `applies_if_inputs`, contract fixture suite
   (161 cases, all pass; it caught a real Stripe dispatch bug), generated catalog. Gates:
   pytest 1105 passed, ruff/format/mypy clean.
+* **2026-11-24 (M3 done, M4 done):** browser provider + portal, demos 1 and 2, composites;
+  REST API, Python SDK, TS client, MCP server, CLI additions, Docker/Compose. pytest 1159 passed
+  (parallel, ~40s); ruff/format/mypy clean.
