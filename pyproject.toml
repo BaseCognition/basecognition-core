@@ -1,0 +1,83 @@
+[project]
+name = "basecognition"
+version = "0.1.0"
+description = "Independent verification infrastructure for autonomous systems. AI executes. BaseCognition verifies."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+authors = [{ name = "The BaseCognition Authors" }]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
+]
+dependencies = [
+  "pydantic>=2.9,<3",
+  "pyyaml>=6.0.2,<7",
+  "cel-python==0.5.0",
+  "httpx>=0.27,<1",
+  "typer>=0.12,<1",
+]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
+postgres = ["psycopg[binary]>=3.2,<4"]
+browser = ["playwright>=1.45,<2"]
+mcp = ["mcp>=1.2,<2"]
+llm = ["openai>=1.50,<3"]
+all = ["basecognition[api,postgres,browser,mcp,llm]"]
+
+[project.scripts]
+basecognition = "basecognition.cli.main:app"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "hypothesis>=6.112",
+  "ruff>=0.7",
+  "mypy>=1.13",
+  "types-PyYAML>=6.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/basecognition"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-ra --strict-markers"
+markers = [
+  "postgres: requires a local PostgreSQL server (auto-provisioned by fixtures when binaries are available)",
+  "browser: requires Playwright + Chromium",
+  "live: opt-in live provider tests; never run in default CI",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "RUF", "SIM", "PTH"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PTH"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["basecognition"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["celpy.*", "lark.*"]
+ignore_missing_imports = true
