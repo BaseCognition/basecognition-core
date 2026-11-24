@@ -53,6 +53,7 @@ packages = ["src/basecognition"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers"
 markers = [
   "postgres: requires a local PostgreSQL server (auto-provisioned by fixtures when binaries are available)",

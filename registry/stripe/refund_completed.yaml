@@ -1,0 +1,83 @@
+schema_version: 1
+id: stripe.refund_completed
+version: 1.0.0
+claim_type: execution_correlated
+description: >-
+  Verify that a processor-level refund was issued for a specific request: correct original
+  payment, requested and attempted amounts, currency and processor status, linked to the task by
+  the merchant-supplied request key (refund metadata.request_id).
+inputs:
+  payment_id: {type: string, required: true, from_event: arguments.payment_id}
+  request_id: {type: string, required: true}
+  requested_amount_minor: {type: integer, minimum: 1, required: true}
+  attempted_amount_minor:
+    type: integer
+    minimum: 1
+    required: false
+    origin: action
+    from_event: arguments.amount_minor
+  currency: {type: string, required: true, pattern: "^[a-z]{3}$"}
+  requested_at: {type: timestamp, required: true}
+evidence:
+  - id: refund
+    provider: stripe
+    connection: payments_read
+    operation: find_refund_by_request
+    parameters:
+      payment_id: {ref: inputs.payment_id}
+      request_id: {ref: inputs.request_id}
+    required: true
+    correlation: task_bound
+  - id: refunds_for_request
+    provider: stripe
+    connection: payments_read
+    operation: list_refunds_for_request
+    parameters:
+      payment_id: {ref: inputs.payment_id}
+      request_id: {ref: inputs.request_id}
+    required: true
+    require_complete: true
+assertions:
+  - id: correct_payment
+    scope: action
+    requires: [refund]
+    expression: evidence.refund.payment_id == inputs.payment_id
+  - id: attempted_amount_matches
+    scope: action
+    requires: [refund]
+    expression: evidence.refund.amount_minor == inputs.attempted_amount_minor
+  - id: processor_succeeded
+    scope: action
+    requires: [refund]
+    expression: evidence.refund.status == "succeeded"
+    transient_when: evidence.refund.status in ["pending", "requires_action"]
+  - id: requested_amount_matches
+    scope: intent
+    requires: [refund]
+    expression: evidence.refund.amount_minor == inputs.requested_amount_minor
+  - id: correct_currency
+    scope: intent
+    requires: [refund]
+    expression: evidence.refund.currency == inputs.currency
+  - id: refund_reached_success
+    scope: intent
+    requires: [refund]
+    expression: evidence.refund.status == "succeeded"
+    transient_when: evidence.refund.status in ["pending", "requires_action"]
+  - id: no_duplicate_for_request
+    scope: policy
+    requires: [refunds_for_request]
+    expression: size(evidence.refunds_for_request.records) == 1
+correlation:
+  require_task_link: true
+  not_before: {ref: inputs.requested_at}
+temporal:
+  deadline_after: 24h
+  poll_interval: 30s
+  max_attempts: 100
+aliases:
+  - {provider: stripe, operation: refunds.create, schema_version: "1"}
+limitations:
+  - Processor success does not establish recipient bank posting or customer satisfaction.
+  - Task correlation requires the merchant to set refund metadata.request_id; without it the result is inconclusive.
+  - Duplicate detection is scoped to the request correlation key and complete bounded results; some businesses allow multiple partial refunds.
