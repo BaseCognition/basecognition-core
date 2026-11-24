@@ -62,16 +62,17 @@ uv run pytest -q
 - [x] Demo 3: 8 scenarios (correct, mismatch, stale, duplicate, pending, unavailable, uncorrelated, post-hoc-no-intent), all matching expectations
 - [x] Security tests: no eval/exec/shell AST scan, SSRF matrix, redaction, secret handles, secrets never stored, agent cannot assert intent/approve, namespace isolation, tamper detection
 
-### M2: Horizontal reuse (P0)
-- [ ] Generic REST provider complete (allowlist, SSRF guard incl. DNS/IP + redirect re-validation, pagination, bounded retries, auth refs)
-- [ ] SQL provider (PostgreSQL via psycopg; read-only txn, statement_timeout, row limits, approved templates; SQLite for fixtures)
-- [ ] Command/CI provider (CI artifact reader primary; local runner disabled unless isolation verified)
-- [ ] GitHub integration + PostgreSQL integration
-- [ ] Demo 4 (PR): positive, failing protected test, removed tests, stale green on other SHA, missing check
-- [ ] Demo 5 (migration): positive, missing rows, same-count-wrong-values, duplicate keys, unknown watermark → inconclusive
-- [x] Coverage, deterministic replay, pending lifecycle (manual re-verify), restart-safe runs, event dedup (done in M1)
-- [ ] Local worker loop (`worker run`): due-run polling with leases, bounded exponential backoff + jitter on rate limits, crash recovery tests; correlation model for events (source event ids, signatures) in webhook provider
-- [ ] Test proving Stripe/GitHub/Postgres share evaluator + receipt schema
+### M2: Horizontal reuse (P0): DONE except declarative REST provider (moved to M3 start)
+- [ ] Generic REST provider, declarative reviewed operation templates (GuardedHttpClient exists; Stripe/GitHub adapters use it). **Moved to the first M3 item.**
+- [x] SQL provider: PostgreSQL via psycopg (allowlisted tables via sql.Identifier, approved templates, snapshots; READ ONLY REPEATABLE READ, statement_timeout, row budget, identity check)
+- [x] Command/CI provider: protected JUnit artifacts bound to commit_sha (default) + `run_protected_suite` in bubblewrap (no net, clean env, ro system, protected tests override repo); refuses without sandbox
+- [x] GitHub integration (PR with task-marker correlation, commits, check runs on exact head SHA; 404 never authoritative) + PostgreSQL integration (5 contracts)
+- [x] Demo 4 (PR): 9 scenarios incl. 2 real sandboxed runs (all match)
+- [x] Demo 5 (migration): 6 scenarios on ephemeral PostgreSQL 16 (all match)
+- [x] Coverage, deterministic replay, pending lifecycle, restart-safe runs, event dedup
+- [x] Local worker (`worker run`): leases, crash recovery, bounded backoff + deterministic jitter, deadline-capped scheduling
+- [x] Evidence chaining (`{ref: evidence.<id>.<field>}`), baseline evidence (pre-execution snapshots), composite contracts (pinned children, per-child deadlines/baselines, parent aggregation)
+- [ ] Explicit cross-provider reuse test (Stripe/GitHub/Postgres share evaluator + receipt schema): add in M3 test pass
 
 ### M3: Connectors and compositions (P0/P1)
 - [ ] Gmail, Zendesk, Shopify adapters (read-side, normalization, scopes docs)
@@ -110,12 +111,19 @@ AC-01 [ ] AC-02 [ ] AC-03 [ ] AC-04 [ ] AC-05 [x] AC-06 [ ] AC-07 [ ] AC-08 [ ]
 AC-09 [ ] AC-10 [ ] AC-11 [ ] AC-12 [ ] AC-13 [ ] AC-14 [ ] AC-15 [ ]
 
 ## Next chunk
-M2 start: (1) `runtime/worker.py` + `basecognition worker run` with leases/backoff/jitter and tests
-using the injected clock; (2) generic REST provider (declarative reviewed operation templates,
-JSON-path mapping, pagination styles, using GuardedHttpClient); (3) SQL provider (psycopg,
-read-only txn, statement_timeout, row limit, approved templates) with a throwaway PostgreSQL
-cluster fixture (`initdb` under /usr/lib/postgresql/16/bin; skip if absent); (4) GitHub
-integration + CI-artifact command provider; (5) Demo 4 and Demo 5.
+M3: (1) declarative generic REST provider (`providers/generic/rest.py`: admin-reviewed GET
+operation templates with typed path/query params, JSON field mapping, cursor/page/link
+pagination, completeness, auth refs; reuse GuardedHttpClient); (2) webhook/event provider
+(HMAC signature verification, timestamp tolerance, replay protection, dedup) + REST ingress
+later in M4; (3) generic MCP client provider (stdio, pinned server/tool identity) + fixture MCP
+server; (4) Zendesk, Shopify, Gmail adapters + fixture APIs; (5) Playwright browser provider +
+mock enterprise portal; (6) Demo 1 (Zendesk+Shopify composite) and Demo 2 (offboarding
+browser+SQL composite, selector drift → inconclusive); (7) remaining templates to reach 25
+(stripe 4 more, gmail 3, zendesk 3, shopify 4) each with positive/negative/unavailable/stale
+fixture tests; generated catalog.
+
+Environment note: bubblewrap was installed in this container with apt (`apt-get install -y
+bubblewrap`); a fresh container may need it again for the sandboxed tests (they skip without it).
 
 ## Chunk log
 * **2026-11-24 (session start, M0):** Repo was empty. Created license, packaging (uv.lock), ADRs
@@ -131,3 +139,9 @@ integration + CI-artifact command provider; (5) Demo 4 and Demo 5.
   `evaluation_final`/`deadline_passed` so replay is exact; Stripe adapter distinguishes
   unlinked refunds (correlation_unestablished → INCONCLUSIVE) from refunds linked to another
   request (ignored).
+* **2026-11-24 (M2):** Worker + scheduling; PostgreSQL provider and 5 contracts; ephemeral
+  PostgreSQL fixture; baseline evidence; evidence chaining; GitHub provider + 5 contracts;
+  CI/command provider with bubblewrap sandbox; composite contracts + `composite.software_change_ready`;
+  Demo 4 (9/9) and Demo 5 (6/6). Gates via `./scripts/gate.sh`: ruff OK, format OK, mypy
+  --strict OK (60 files), pytest 931 passed (includes real PostgreSQL 16 and bwrap sandbox
+  tests). Docker daemon is not available in this container (compose smoke tests cannot run here).

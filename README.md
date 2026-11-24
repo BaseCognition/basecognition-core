@@ -49,6 +49,8 @@ action retry. It is not an agent evaluator, observability tool or LLM judge.
 uv sync --all-extras
 uv run basecognition demo refund                       # all refund scenarios
 uv run basecognition demo refund --scenario partial_amount_mismatch
+uv run basecognition demo pr          # GitHub + CI fixtures; 2 scenarios run tests in a bubblewrap sandbox
+uv run basecognition demo migration   # needs local PostgreSQL server binaries (ephemeral cluster)
 ```
 
 The refund demo runs the real runtime (contract loader, provider adapter, evaluator, receipt
@@ -91,8 +93,11 @@ print(receipt.status, [(c.check_id, c.verdict) for c in receipt.checks])
 
 * Strict typed models, canonical hashing, safe contract loader, versioned SQLite registry.
 * Deterministic evaluator on a restricted CEL dialect with explicit status truth tables.
-* Stripe read-side provider (fixture-tested only; **not live-tested**), guarded HTTP client
-  (host allowlist, SSRF checks, no redirects), secret handles and redaction.
+* Read-side providers (fixture-tested only; **none live-tested**): Stripe, GitHub,
+  PostgreSQL (real local server in tests), CI artifacts and sandboxed protected test runs
+  (bubblewrap). Guarded HTTP client (host allowlist, SSRF checks, no redirects), secret
+  handles and redaction.
+* Composite contracts, evidence chaining, baseline (pre-execution) evidence, local worker.
 * Persisted runs, attempts, evidence snapshots and immutable receipts; deterministic replay.
 * CLI: `init`, `doctor`, `contracts list|show|validate|approve|deactivate`, `tasks register`,
   `events ingest`, `verify`, `receipts show|export|replay`, `providers list`, `demo`.

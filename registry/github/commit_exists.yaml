@@ -1,0 +1,23 @@
+schema_version: 1
+id: github.commit_exists
+version: 1.0.0
+claim_type: state_holds
+description: Verify the expected full commit SHA exists in the repository.
+inputs:
+  repo: {type: string, pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}
+  sha: {type: string, pattern: "^[0-9a-f]{40}$"}
+evidence:
+  - id: commit
+    provider: github
+    connection: github_read
+    operation: get_commit
+    parameters: {repo: {ref: inputs.repo}, sha: {ref: inputs.sha}}
+assertions:
+  - id: commit_found
+    scope: intent
+    requires: [commit]
+    expression: evidence.commit.sha == inputs.sha && evidence.commit.repo == inputs.repo
+temporal: {deadline_after: 1h, poll_interval: 30s, max_attempts: 120}
+limitations:
+  - Existence does not establish review, merge, deployment or correctness.
+  - GitHub returns 404 for commits the token cannot see; that is never treated as absence.

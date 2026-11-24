@@ -1,0 +1,43 @@
+schema_version: 1
+id: github.pr_created
+version: 1.0.0
+claim_type: execution_correlated
+description: >-
+  Verify the pull request the agent reports exists in the expected repository, targets the
+  expected base branch, is open, and is marked with this task's key.
+inputs:
+  repo: {type: string, pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}
+  task_key: {type: string, description: "Key the PR must carry (body line 'BaseCognition-Task: <key>' or head branch suffix)"}
+  expected_base: {type: string}
+  requested_at: {type: timestamp}
+  pr_number: {type: integer, minimum: 1, origin: action, from_event: result_hint.pr_number}
+evidence:
+  - id: pr
+    provider: github
+    connection: github_read
+    operation: get_pull_request
+    parameters: {repo: {ref: inputs.repo}, number: {ref: inputs.pr_number}}
+    correlation: task_bound
+assertions:
+  - id: pr_in_repo
+    scope: action
+    requires: [pr]
+    expression: evidence.pr.repo == inputs.repo && evidence.pr.number == inputs.pr_number
+  - id: targets_expected_base
+    scope: intent
+    requires: [pr]
+    expression: evidence.pr.base_ref == inputs.expected_base
+  - id: pr_open
+    scope: intent
+    requires: [pr]
+    expression: evidence.pr.state == "open" || evidence.pr.merged == true
+correlation:
+  require_task_link: true
+  task_key: {ref: inputs.task_key}
+  not_before: {ref: inputs.requested_at}
+temporal: {deadline_after: 2h, poll_interval: 30s, max_attempts: 240}
+aliases:
+  - {provider: github, operation: create_pull_request}
+limitations:
+  - A pull request existing does not establish that the bug is fixed or the change is correct.
+  - Correlation requires the task key in the PR body or head branch name.

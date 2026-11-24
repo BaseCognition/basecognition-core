@@ -1,0 +1,55 @@
+schema_version: 1
+id: github.regression_tests_passed
+version: 1.0.0
+claim_type: execution_correlated
+description: >-
+  Verify the protected regression suite ran against the exact head SHA of the task's pull
+  request, every protected test is present, and none failed, errored or was skipped.
+inputs:
+  repo: {type: string, pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}
+  task_key: {type: string}
+  suite: {type: string, pattern: "^[a-z][a-z0-9_-]*$", origin: context}
+  requested_at: {type: timestamp}
+  pr_number: {type: integer, minimum: 1, origin: action, from_event: result_hint.pr_number}
+evidence:
+  - id: pr
+    provider: github
+    connection: github_read
+    operation: get_pull_request
+    parameters: {repo: {ref: inputs.repo}, number: {ref: inputs.pr_number}}
+    correlation: task_bound
+  - id: report
+    provider: ci
+    connection: ci_artifacts
+    operation: read_test_report
+    parameters: {sha: {ref: evidence.pr.head_sha}, suite: {ref: inputs.suite}}
+    require_complete: true
+assertions:
+  - id: report_for_head_sha
+    scope: action
+    requires: [pr, report]
+    expression: evidence.report.sha == evidence.pr.head_sha && evidence.report.commit_sha == evidence.pr.head_sha
+  - id: protected_tests_present
+    scope: intent
+    requires: [report]
+    expression: size(evidence.report.required_missing) == 0 && evidence.report.required_total > 0
+    observe: evidence.report.required_missing
+  - id: protected_tests_passed
+    scope: intent
+    requires: [report]
+    expression: size(evidence.report.required_not_passed) == 0
+    observe: evidence.report.required_not_passed
+  - id: no_failures_or_errors
+    scope: intent
+    requires: [report]
+    expression: evidence.report.failed == 0 && evidence.report.error == 0 && evidence.report.duplicate == 0
+correlation:
+  require_task_link: true
+  task_key: {ref: inputs.task_key}
+  not_before: {ref: inputs.requested_at}
+temporal: {deadline_after: 2h, poll_interval: 30s, max_attempts: 240}
+aliases:
+  - {provider: github, operation: create_pull_request}
+limitations:
+  - A passing protected suite is evidence about the tested behavior only, not proof of correctness.
+  - The protected test list comes from the CI connection configuration, never from the repository.

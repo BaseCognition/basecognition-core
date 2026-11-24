@@ -77,10 +77,12 @@ ignore = ["S101", "S106"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PTH"]
+"src/basecognition/demos/data/**" = ["S"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
+exclude = ["src/basecognition/demos/data/"]
 packages = ["basecognition"]
 mypy_path = "src"
 

@@ -1,0 +1,57 @@
+schema_version: 1
+id: github.required_checks_passed
+version: 1.0.0
+claim_type: execution_correlated
+description: >-
+  Verify every required check completed successfully on the exact current head SHA of the
+  task's pull request (read from GitHub, never from the agent), with no failed required runs.
+inputs:
+  repo: {type: string, pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}
+  task_key: {type: string}
+  required_checks: {type: string_list}
+  requested_at: {type: timestamp}
+  pr_number: {type: integer, minimum: 1, origin: action, from_event: result_hint.pr_number}
+evidence:
+  - id: pr
+    provider: github
+    connection: github_read
+    operation: get_pull_request
+    parameters: {repo: {ref: inputs.repo}, number: {ref: inputs.pr_number}}
+    correlation: task_bound
+  - id: checks
+    provider: github
+    connection: github_read
+    operation: list_check_runs
+    parameters: {repo: {ref: inputs.repo}, sha: {ref: evidence.pr.head_sha}}
+    require_complete: true
+assertions:
+  - id: checks_bound_to_head_sha
+    scope: action
+    requires: [pr, checks]
+    expression: evidence.checks.sha == evidence.pr.head_sha
+  - id: all_required_checks_present
+    scope: intent
+    requires: [checks]
+    expression: inputs.required_checks.all(n, evidence.checks.records.exists(c, c.name == n))
+    transient_when: inputs.required_checks.exists(n, !evidence.checks.records.exists(c, c.name == n && c.status == "completed"))
+    observe: inputs.required_checks.filter(n, !evidence.checks.records.exists(c, c.name == n))
+  - id: all_required_checks_succeeded
+    scope: intent
+    requires: [checks]
+    expression: inputs.required_checks.all(n, evidence.checks.records.exists(c, c.name == n && c.status == "completed" && c.conclusion == "success"))
+    transient_when: inputs.required_checks.exists(n, !evidence.checks.records.exists(c, c.name == n && c.status == "completed"))
+  - id: no_failed_required_run
+    scope: intent
+    requires: [checks]
+    expression: '!evidence.checks.records.exists(c, c.name in inputs.required_checks && c.status == "completed" && c.conclusion != "success")'
+    observe: evidence.checks.records.filter(c, c.name in inputs.required_checks && c.status == "completed" && c.conclusion != "success").map(c, c.name)
+correlation:
+  require_task_link: true
+  task_key: {ref: inputs.task_key}
+  not_before: {ref: inputs.requested_at}
+temporal: {deadline_after: 2h, poll_interval: 30s, max_attempts: 240, transient_at_deadline: fail}
+aliases:
+  - {provider: github, operation: create_pull_request}
+limitations:
+  - Green checks on the head SHA do not prove the change is correct.
+  - Check identity is matched by name; pin check names to a trusted CI app in branch protection.

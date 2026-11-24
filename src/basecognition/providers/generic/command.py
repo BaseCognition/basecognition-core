@@ -263,13 +263,16 @@ class CIProvider:
                 "suite lacks repo_mirror/tests_dir/argv for local runs",
             )
         python = options.python or sys.executable
-        argv = [python if a == "{python}" else a for a in cfg.argv]
+        for i, arg in enumerate(cfg.argv):
+            placeholders = set(re.findall(r"\{[^}]*\}", arg))
+            allowed = {"{report}"} | ({"{python}"} if i == 0 and arg == "{python}" else set())
+            if not placeholders <= allowed:
+                raise ProviderError(EvidenceErrorCode.POLICY_DENIED, "unknown placeholder in argv")
+        argv = [python if (i == 0 and a == "{python}") else a for i, a in enumerate(cfg.argv)]
         if argv[0] != python:
             raise ProviderError(
                 EvidenceErrorCode.POLICY_DENIED, "only the configured interpreter may be executed"
             )
-        if any(("{" in a and a not in ("{report}",)) for a in argv):
-            raise ProviderError(EvidenceErrorCode.POLICY_DENIED, "unknown placeholder in argv")
         git = shutil.which("git")
         bwrap = shutil.which("bwrap")
         if git is None or bwrap is None:
@@ -301,7 +304,7 @@ class CIProvider:
                 shutil.rmtree(target)  # the repository can never supply protected tests
             shutil.copytree(cfg.tests_dir, target)
             report_path = "/work/.bc_report.xml"
-            argv = [report_path if a == "{report}" else a for a in argv]
+            argv = [a.replace("{report}", report_path) for a in argv]
             prefixes = sorted({sys.prefix, sys.base_prefix, str(Path(python).resolve().parent)})
             cmd = [
                 bwrap,

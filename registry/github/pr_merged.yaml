@@ -1,0 +1,39 @@
+schema_version: 1
+id: github.pr_merged
+version: 1.0.0
+claim_type: execution_correlated
+description: Verify the task's pull request was merged into the expected base branch.
+inputs:
+  repo: {type: string, pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}
+  task_key: {type: string}
+  expected_base: {type: string}
+  requested_at: {type: timestamp}
+  pr_number: {type: integer, minimum: 1, origin: action, from_event: result_hint.pr_number}
+evidence:
+  - id: pr
+    provider: github
+    connection: github_read
+    operation: get_pull_request
+    parameters: {repo: {ref: inputs.repo}, number: {ref: inputs.pr_number}}
+    correlation: task_bound
+assertions:
+  - id: merged
+    scope: action
+    requires: [pr]
+    expression: evidence.pr.merged == true && evidence.pr.merge_commit_sha != null
+    transient_when: evidence.pr.state == "open"
+    observe: evidence.pr.state
+  - id: merged_into_expected_base
+    scope: intent
+    requires: [pr]
+    expression: evidence.pr.merged == true && evidence.pr.base_ref == inputs.expected_base
+    transient_when: evidence.pr.state == "open"
+correlation:
+  require_task_link: true
+  task_key: {ref: inputs.task_key}
+  not_before: {ref: inputs.requested_at}
+temporal: {deadline_after: 24h, poll_interval: 60s, max_attempts: 1440, transient_at_deadline: fail}
+aliases:
+  - {provider: github, operation: merge_pull_request}
+limitations:
+  - A merge is not a deployment and does not establish production behavior.

@@ -1,0 +1,38 @@
+schema_version: 1
+kind: composite
+id: composite.software_change_ready
+version: 1.0.0
+description: >-
+  An agent claims a bug fix is ready: its PR exists and is task-linked, required checks are
+  green on the exact head SHA, and the protected regression suite passed on that SHA.
+inputs:
+  repo: {type: string}
+  task_key: {type: string}
+  expected_base: {type: string}
+  required_checks: {type: string_list}
+  suite: {type: string, origin: context}
+  requested_at: {type: timestamp}
+children:
+  - outcome_id: pull_request
+    contract: github.pr_created@1.0.0
+    inputs:
+      repo: {ref: inputs.repo}
+      task_key: {ref: inputs.task_key}
+      expected_base: {ref: inputs.expected_base}
+      requested_at: {ref: inputs.requested_at}
+  - outcome_id: required_checks
+    contract: github.required_checks_passed@1.0.0
+    inputs:
+      repo: {ref: inputs.repo}
+      task_key: {ref: inputs.task_key}
+      required_checks: {ref: inputs.required_checks}
+      requested_at: {ref: inputs.requested_at}
+  - outcome_id: regression_suite
+    contract: github.regression_tests_passed@1.0.0
+    inputs:
+      repo: {ref: inputs.repo}
+      task_key: {ref: inputs.task_key}
+      suite: {ref: inputs.suite}
+      requested_at: {ref: inputs.requested_at}
+limitations:
+  - The composite verifies PR identity, CI status and protected tests; it does not prove the bug is fixed in production.

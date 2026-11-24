@@ -1,0 +1,69 @@
+# Demo 4: PR and software verification. Synthetic GitHub/CI fixture data; no live GitHub.
+description: An agent claims a bug is fixed and the PR is ready.
+registered_at: "2026-11-24T12:00:00Z"
+repo: acme-demo/calculator
+task_key: task-bugfix-417
+required_checks: [ci/build, ci/regression]
+suite: regression
+required_tests:
+  - protected_tests.test_regression::test_divide_by_zero_returns_none
+  - protected_tests.test_regression::test_regular_division
+shas:
+  old: "1111111111111111111111111111111111111111"
+  head: "2222222222222222222222222222222222222222"
+scenarios:
+  ready_all_green:
+    summary: PR is task-linked; required checks and the protected suite passed on the head SHA.
+    expected: VERIFIED
+    pr: {head: head, marked: true}
+    checks: {head: {ci/build: success, ci/regression: success}}
+    reports: {head: {passed: all}}
+  regression_test_failed:
+    summary: The protected regression test fails on the head SHA, although the PR exists.
+    expected: FAILED
+    pr: {head: head, marked: true}
+    checks: {head: {ci/build: success, ci/regression: failure}}
+    reports: {head: {failed: [protected_tests.test_regression::test_divide_by_zero_returns_none]}}
+  protected_tests_removed:
+    summary: The suite that ran no longer contains a protected test (it was removed), so the run cannot count.
+    expected: FAILED
+    pr: {head: head, marked: true}
+    checks: {head: {ci/build: success, ci/regression: success}}
+    reports: {head: {omit: [protected_tests.test_regression::test_divide_by_zero_returns_none]}}
+  stale_green_other_sha:
+    summary: Green results exist only for an older commit; nothing ran on the PR's current head by the deadline.
+    expected: FAILED
+    evaluate_after: 3h
+    pr: {head: head, marked: true}
+    checks: {old: {ci/build: success, ci/regression: success}}
+    reports: {old: {passed: all}}
+  missing_required_check:
+    summary: ci/regression never ran on the head SHA before the deadline.
+    expected: FAILED
+    evaluate_after: 3h
+    pr: {head: head, marked: true}
+    checks: {head: {ci/build: success}}
+    reports: {head: {passed: all}}
+  pr_not_task_linked:
+    summary: The PR the agent points at is not marked with this task's key.
+    expected: INCONCLUSIVE
+    force_final: true
+    pr: {head: head, marked: false}
+    checks: {head: {ci/build: success, ci/regression: success}}
+    reports: {head: {passed: all}}
+  pr_not_visible:
+    summary: GitHub returns 404 (token cannot see the repo); absence is not assumed.
+    expected: INCONCLUSIVE
+    force_final: true
+    hidden: true
+    pr: {head: head, marked: true}
+    checks: {}
+    reports: {}
+  sandboxed_fix_passes:
+    summary: The protected suite is executed locally in a bubblewrap sandbox against the PR head commit; it passes.
+    expected: VERIFIED
+    sandbox: fix
+  sandboxed_fix_removed_test:
+    summary: The agent's commit deleted the repo copy of the regression test and did not fix the bug; the protected suite still runs and fails.
+    expected: FAILED
+    sandbox: bad
