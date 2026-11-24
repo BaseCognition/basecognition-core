@@ -75,8 +75,9 @@ def _patch(data: dict[str, Any], patches: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def run_case(suite: dict[str, Any], case: dict[str, Any], tmp: Path,
-             pg_dsn: str | None = None) -> VerificationReceipt:
+def run_case(
+    suite: dict[str, Any], case: dict[str, Any], tmp: Path, pg_dsn: str | None = None
+) -> VerificationReceipt:
     fixtures = _patch(suite.get("fixtures", {}), case.get("patch", {}))
     transports = FixtureTransports()
     stripe = StripeFixtureAPI({"account": "acct_test", **_epochs(fixtures.get("stripe", {}))})
@@ -84,63 +85,127 @@ def run_case(suite: dict[str, Any], case: dict[str, Any], tmp: Path,
     zendesk = ZendeskFixtureAPI(fixtures.get("zendesk", {}))
     shopify = ShopifyFixtureAPI(fixtures.get("shopify", {}))
     gmail = GmailFixtureAPI(_epochs(fixtures.get("gmail", {}), ms_keys={"internal_date_ms"}))
-    for name, api in (("stripe", stripe), ("github", github), ("zendesk", zendesk),
-                      ("shopify", shopify), ("gmail", gmail)):
+    for name, api in (
+        ("stripe", stripe),
+        ("github", github),
+        ("zendesk", zendesk),
+        ("shopify", shopify),
+        ("gmail", gmail),
+    ):
         transports.register(name, api.transport)
     artifacts = tmp / f"artifacts{next(_SEQ)}"
     for sha, xml in (fixtures.get("ci", {}).get("reports") or {}).items():
         (artifacts / sha).mkdir(parents=True, exist_ok=True)
         (artifacts / sha / "regression.xml").write_text(xml)
 
-    def http(cid: str, provider: str, host: str, ops: list[str], account: str | None = None
-             ) -> ConnectionConfig:
-        return ConnectionConfig(connection_id=cid, provider_id=provider,
-                                base_url=f"https://{host}", allowed_hosts=[host],
-                                allowed_operations=ops, transport=f"fixture:{provider}",
-                                account_identity=account)
+    def http(
+        cid: str, provider: str, host: str, ops: list[str], account: str | None = None
+    ) -> ConnectionConfig:
+        return ConnectionConfig(
+            connection_id=cid,
+            provider_id=provider,
+            base_url=f"https://{host}",
+            allowed_hosts=[host],
+            allowed_operations=ops,
+            transport=f"fixture:{provider}",
+            account_identity=account,
+        )
 
     connections = [
-        http("payments_read", "stripe", "api.stripe.com",
-             ["find_refund_by_request", "list_refunds_for_request", "get_payment_intent",
-              "get_subscription"], "acct_test"),
-        http("github_read", "github", "api.github.com",
-             ["get_pull_request", "get_commit", "list_check_runs"]),
+        http(
+            "payments_read",
+            "stripe",
+            "api.stripe.com",
+            [
+                "find_refund_by_request",
+                "list_refunds_for_request",
+                "get_payment_intent",
+                "get_subscription",
+            ],
+            "acct_test",
+        ),
+        http(
+            "github_read",
+            "github",
+            "api.github.com",
+            ["get_pull_request", "get_commit", "list_check_runs"],
+        ),
         http("support_read", "zendesk", "acme.zendesk.com", ["get_ticket", "list_ticket_audits"]),
         http("shop_read", "shopify", "acme.myshopify.com", ["get_order", "list_fulfillments"]),
-        http("mail_read", "gmail", "gmail.googleapis.com", ["get_message", "get_draft"],
-             "agent@example.test"),
-        ConnectionConfig(connection_id="ci_artifacts", provider_id="ci",
-                         allowed_operations=["read_test_report"],
-                         options={"artifact_root": str(artifacts), "fixture": True,
-                                  "suites": {"regression": {"required_tests": fixtures.get(
-                                      "ci", {}).get("required_tests", [])}}}),
+        http(
+            "mail_read",
+            "gmail",
+            "gmail.googleapis.com",
+            ["get_message", "get_draft"],
+            "agent@example.test",
+        ),
+        ConnectionConfig(
+            connection_id="ci_artifacts",
+            provider_id="ci",
+            allowed_operations=["read_test_report"],
+            options={
+                "artifact_root": str(artifacts),
+                "fixture": True,
+                "suites": {
+                    "regression": {
+                        "required_tests": fixtures.get("ci", {}).get("required_tests", [])
+                    }
+                },
+            },
+        ),
     ]
     secrets: dict[str, str] = {}
     if "postgres" in fixtures and pg_dsn is not None:
         pg = fixtures["postgres"]
-        secrets["BC_CASE_DSN"] = ("host=/nonexistent port=1 user=x dbname=x connect_timeout=1"
-                                  if pg.get("unreachable") else pg_dsn)
+        secrets["BC_CASE_DSN"] = (
+            "host=/nonexistent port=1 user=x dbname=x connect_timeout=1"
+            if pg.get("unreachable")
+            else pg_dsn
+        )
         for cid in ("app_db_read", "migration_source", "migration_target"):
-            connections.append(ConnectionConfig(
-                connection_id=cid, provider_id="postgres", secret="env:BC_CASE_DSN",
-                allowed_operations=["get_record", "record_exists", "run_query",
-                                    "table_snapshot"],
-                options={"fixture": True, **pg.get("options", {}).get(cid, pg.get(
-                    "options", {}).get("default", {}))}))
+            connections.append(
+                ConnectionConfig(
+                    connection_id=cid,
+                    provider_id="postgres",
+                    secret="env:BC_CASE_DSN",
+                    allowed_operations=[
+                        "get_record",
+                        "record_exists",
+                        "run_query",
+                        "table_snapshot",
+                    ],
+                    options={
+                        "fixture": True,
+                        **pg.get("options", {}).get(cid, pg.get("options", {}).get("default", {})),
+                    },
+                )
+            )
     clock = FixedClock(T0)
     db = str(tmp / f"case{next(_SEQ)}.db")
-    svc = build_service(Config(store=db, connections=connections), store=SQLiteStore(db),
-                        transports=transports, clock=clock, secrets=SecretResolver(secrets),
-                        id_factory=deterministic_ids(f"c{next(_SEQ)}"))
+    svc = build_service(
+        Config(store=db, connections=connections),
+        store=SQLiteStore(db),
+        transports=transports,
+        clock=clock,
+        secrets=SecretResolver(secrets),
+        id_factory=deterministic_ids(f"c{next(_SEQ)}"),
+    )
     intent = _patch(suite.get("intent", {}), case.get("intent_patch", {}))
     scopes = [Scope(s) for s in case.get("scopes", suite.get("scopes", []))] or None
     task_id = "task_case"
     if case.get("no_intent"):
-        svc.register_task(task_id=task_id, contract=suite["contract"], principal=AGENT,
-                          scopes=scopes)
+        svc.register_task(
+            task_id=task_id, contract=suite["contract"], principal=AGENT, scopes=scopes
+        )
     else:
-        svc.register_task(task_id=task_id, contract=suite["contract"], intent=intent,
-                          principal=OWNER, scopes=scopes, policy_refs=case.get("policy_refs"))
+        svc.register_task(
+            task_id=task_id,
+            contract=suite["contract"],
+            intent=intent,
+            principal=OWNER,
+            scopes=scopes,
+            policy_refs=case.get("policy_refs"),
+        )
     for hook in case.get("after_register", []):
         if hook.get("sql") and pg_dsn:
             import psycopg

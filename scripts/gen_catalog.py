@@ -18,8 +18,9 @@ def main() -> None:
     cases: dict[str, dict[str, str]] = {}
     for p in sorted((ROOT / "tests/contracts/cases").glob("*.yaml")):
         suite = yaml.safe_load(p.read_text())
-        cases[suite["contract"].split("@")[0]] = {k: v["expected"] for k, v in
-                                                  suite["cases"].items()}
+        cases[suite["contract"].split("@")[0]] = {
+            k: v["expected"] for k, v in suite["cases"].items()
+        }
     rows = []
     composites = []
     for path in sorted((ROOT / "registry").rglob("*.yaml")):
@@ -53,8 +54,10 @@ def main() -> None:
         "",
     ]
     for comp in composites:
-        out.append(f"* `{comp.ref}` ({contract_digest(comp)[:19]}…): "
-                   + ", ".join(f"{ch.outcome_id} → `{ch.contract}`" for ch in comp.children))
+        out.append(
+            f"* `{comp.ref}` ({contract_digest(comp)[:19]}…): "
+            + ", ".join(f"{ch.outcome_id} → `{ch.contract}`" for ch in comp.children)
+        )
     (ROOT / "docs/contract-catalog.md").write_text("\n".join(out) + "\n")
     print(f"wrote docs/contract-catalog.md ({len(rows)} templates)")
 

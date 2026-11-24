@@ -10,12 +10,16 @@ from basecognition.models.contract import ContractTemplate
 from tests.contracts.runner import load_suites, run_case
 
 SUITES = load_suites()
-CASES = [(name, case_name, suite, case) for name, suite in SUITES
-         for case_name, case in suite["cases"].items()]
+CASES = [
+    (name, case_name, suite, case)
+    for name, suite in SUITES
+    for case_name, case in suite["cases"].items()
+]
 
 
-@pytest.mark.parametrize(("contract", "case_name", "suite", "case"), CASES,
-                         ids=[f"{c[0]}::{c[1]}" for c in CASES])
+@pytest.mark.parametrize(
+    ("contract", "case_name", "suite", "case"), CASES, ids=[f"{c[0]}::{c[1]}" for c in CASES]
+)
 def test_contract_case(contract, case_name, suite, case, tmp_path: Path, request) -> None:
     dsn = None
     if "postgres" in suite.get("fixtures", {}):
@@ -57,8 +61,7 @@ _COUNTER = iter(range(100_000))
 
 def test_catalog_has_exactly_25_application_templates() -> None:
     root = bundled_registry_path()
-    templates = [load_contract_file(p) for p in root.rglob("*.yaml")
-                 if "composites" not in p.parts]
+    templates = [load_contract_file(p) for p in root.rglob("*.yaml") if "composites" not in p.parts]
     assert len(templates) == 25
     assert all(isinstance(t, ContractTemplate) for t in templates)
 
@@ -78,8 +81,18 @@ def test_every_template_has_required_case_categories() -> None:
         assert any(n.startswith("unavailable") for n in names), contract.id
         assert any(n.startswith(("stale", "wrong_identity")) for n in names), contract.id
         assert any(c["expected"] == "VERIFIED" for c in cases.values()), contract.id
-        assert all(c["expected"] in ("VERIFIED", "FAILED", "PENDING", "INCONCLUSIVE",
-                                     "UNSUPPORTED", "FAILED_REGISTRATION")
-                   for c in cases.values()), contract.id
-        assert all(c["expected"] != "VERIFIED" for n, c in cases.items()
-                   if not n.startswith("positive")), contract.id
+        assert all(
+            c["expected"]
+            in (
+                "VERIFIED",
+                "FAILED",
+                "PENDING",
+                "INCONCLUSIVE",
+                "UNSUPPORTED",
+                "FAILED_REGISTRATION",
+            )
+            for c in cases.values()
+        ), contract.id
+        assert all(
+            c["expected"] != "VERIFIED" for n, c in cases.items() if not n.startswith("positive")
+        ), contract.id
