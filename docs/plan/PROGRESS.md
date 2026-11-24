@@ -75,14 +75,15 @@ uv run pytest -q
 - [ ] Explicit cross-provider reuse test (Stripe/GitHub/Postgres share evaluator + receipt schema): add in M3 test pass
 
 ### M3: Connectors and compositions (P0/P1)
-- [ ] Gmail, Zendesk, Shopify adapters (read-side, normalization, scopes docs)
-- [ ] Generic MCP client provider (stdio; pinned server/tool identity) + fixture MCP server
-- [ ] Webhook/event provider (signature verification, replay protection, dedup)
+- [x] Gmail, Zendesk, Shopify adapters (read-side, normalization, fixtures); Stripe payment/subscription reads
+- [x] Declarative generic REST provider (`providers/generic/rest.py`)
+- [x] Generic MCP client provider (stdio; pinned server identity, tool allowlist, schema digest) + fixture MCP server
+- [x] Webhook/event provider (HMAC timestamped/raw, tolerance, dedup) + `service.ingest_webhook`
 - [ ] Browser provider (Playwright, allowlisted routes/selectors) + mock enterprise portal
 - [ ] Composite contracts: customer support replacement (Zendesk+Shopify), offboarding (browser+SQL)
 - [ ] Demo 1 (customer call) and Demo 2 (offboarding incl. selector drift → inconclusive)
-- [ ] All 25 templates (§10) with positive/negative/unavailable/stale fixtures + generated catalog
-- [ ] Permission, pagination, stale/duplicate, cross-source tests; connector setup docs (docs/integrations/)
+- [x] All 25 templates with positive/negative/unavailable/stale fixture cases (161 cases, `tests/contracts`) + generated catalog (`docs/contract-catalog.md`)
+- [ ] Connector setup docs (docs/integrations/*.md) and cross-provider reuse test
 
 ### M4: Public interfaces (P0/P1)
 - [ ] REST API (FastAPI, all §12.3 endpoints, agent vs admin tokens, loopback default, size limits, error envelope, 202 async)
@@ -111,19 +112,13 @@ AC-01 [ ] AC-02 [ ] AC-03 [ ] AC-04 [ ] AC-05 [x] AC-06 [ ] AC-07 [ ] AC-08 [ ]
 AC-09 [ ] AC-10 [ ] AC-11 [ ] AC-12 [ ] AC-13 [ ] AC-14 [ ] AC-15 [ ]
 
 ## Next chunk
-M3: (1) declarative generic REST provider (`providers/generic/rest.py`: admin-reviewed GET
-operation templates with typed path/query params, JSON field mapping, cursor/page/link
-pagination, completeness, auth refs; reuse GuardedHttpClient); (2) webhook/event provider
-(HMAC signature verification, timestamp tolerance, replay protection, dedup) + REST ingress
-later in M4; (3) generic MCP client provider (stdio, pinned server/tool identity) + fixture MCP
-server; (4) Zendesk, Shopify, Gmail adapters + fixture APIs; (5) Playwright browser provider +
-mock enterprise portal; (6) Demo 1 (Zendesk+Shopify composite) and Demo 2 (offboarding
-browser+SQL composite, selector drift → inconclusive); (7) remaining templates to reach 25
-(stripe 4 more, gmail 3, zendesk 3, shopify 4) each with positive/negative/unavailable/stale
-fixture tests; generated catalog.
-
-Environment note: bubblewrap was installed in this container with apt (`apt-get install -y
-bubblewrap`); a fresh container may need it again for the sandboxed tests (they skip without it).
+Finish M3: (1) `providers/generic/browser.py` (Playwright Chromium headless, allowlisted host
+via route interception, reviewed routes/selectors, text/attribute extraction only, separate
+verifier context, selector-missing → schema_mismatch) + `fixtures/portal.py` (stdlib HTTP
+server, deterministic HTML incl. drift variant); (2) demo contracts `portal.employee_access_revoked`
+(demo-only, not in the 25) + composites `composite.customer_replacement_resolved` and
+`composite.employee_offboarded`; (3) Demo 1 (`demos/support.py`) and Demo 2
+(`demos/offboarding.py`); (4) docs/integrations/*.md; cross-provider reuse test. Then M4.
 
 ## Chunk log
 * **2026-11-24 (session start, M0):** Repo was empty. Created license, packaging (uv.lock), ADRs
@@ -145,3 +140,8 @@ bubblewrap`); a fresh container may need it again for the sandboxed tests (they 
   Demo 4 (9/9) and Demo 5 (6/6). Gates via `./scripts/gate.sh`: ruff OK, format OK, mypy
   --strict OK (60 files), pytest 931 passed (includes real PostgreSQL 16 and bwrap sandbox
   tests). Docker daemon is not available in this container (compose smoke tests cannot run here).
+* **2026-11-24 (M3, part):** REST declarative provider, webhooks + events provider, MCP client
+  (real stdio subprocess tests), Zendesk/Shopify/Gmail adapters + fixtures, Stripe payment and
+  subscription reads, 14 more templates (25 total), `applies_if_inputs`, contract fixture suite
+  (161 cases, all pass; it caught a real Stripe dispatch bug), generated catalog. Gates:
+  pytest 1105 passed, ruff/format/mypy clean.
