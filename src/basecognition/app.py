@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from basecognition.config import Config
 from basecognition.contracts.loader import load_contract_file
@@ -62,6 +63,7 @@ def build_service(
     clock: Callable[[], datetime] = utcnow,
     id_factory: Callable[[str], str] = _new_id,
     secrets: SecretResolver | None = None,
+    model_adapter: Any = None,
 ) -> VerificationService:
     store = store or SQLiteStore(config.store)
     registry = ContractRegistry(store)
@@ -80,6 +82,8 @@ def build_service(
         secrets or SecretResolver(),
         transports or FixtureTransports(),
     )
+    if model_adapter is None and config.ai.enabled:
+        model_adapter = make_model_adapter(config, secrets or SecretResolver())
     return VerificationService(
         store,
         registry,
@@ -87,4 +91,18 @@ def build_service(
         clock=clock,
         id_factory=id_factory,
         webhook_sources={w.source_id: w for w in config.webhook_sources},
+        model_adapter=model_adapter,
+    )
+
+
+def make_model_adapter(config: Config, secrets: SecretResolver) -> Any:
+    """Build the configured real model adapter. Only called when ai.enabled is true."""
+    from basecognition.llm.adapter import OpenAIModelAdapter
+
+    if config.ai.provider != "openai":
+        raise ValueError(f"unsupported AI provider {config.ai.provider!r}")
+    if not config.ai.model:
+        raise ValueError("ai.model must be set when ai.enabled is true")
+    return OpenAIModelAdapter(
+        config.ai.model, config.ai.api_key or "env:OPENAI_API_KEY", secrets=secrets
     )

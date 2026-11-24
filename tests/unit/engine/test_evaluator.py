@@ -168,13 +168,16 @@ def test_missing_intent_never_verified_end_to_end() -> None:
     assert verdicts(r)["requested_amount_matches"] is V.NOT_ASSESSED
 
 
-def test_ai_extracted_intent_not_authoritative_for_intent_scope() -> None:
-    r = EVALUATOR.evaluate(
-        instance(origin=IntentOriginKind.AI_EXTRACTED),
-        {"refund": refund_env(amount=10000), "refunds_for_request": list_env()},
-        LIVE,
+def test_ai_extracted_intent_is_assessable_but_tool_derived_is_not() -> None:
+    ev = {"refund": refund_env(amount=10000), "refunds_for_request": list_env()}
+    ai = EVALUATOR.evaluate(
+        instance(attempted=10000, origin=IntentOriginKind.AI_EXTRACTED), ev, LIVE
     )
-    assert r.status is not S.VERIFIED
+    assert ai.status is S.VERIFIED
+    tool = EVALUATOR.evaluate(
+        instance(attempted=10000, origin=IntentOriginKind.TOOL_CALL_DERIVED), ev, LIVE
+    )
+    assert tool.status is S.INCONCLUSIVE
 
 
 def test_action_only_scope_verified_with_intent_outside_scope() -> None:

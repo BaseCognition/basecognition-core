@@ -64,6 +64,10 @@ AUTHORITATIVE_INTENT_ORIGINS = frozenset(
     {IntentOriginKind.AUTHORIZED_STRUCTURED_REQUEST, IntentOriginKind.TRUSTED_WORKFLOW}
 )
 
+#: Origins whose expected values may drive intent-scope checks. AI extraction from the original
+#: request qualifies only when an intent authority opted in; receipts always label it.
+INTENT_ASSESSABLE_ORIGINS = AUTHORITATIVE_INTENT_ORIGINS | {IntentOriginKind.AI_EXTRACTED}
+
 
 class Completeness(StrEnum):
     COMPLETE = "complete"

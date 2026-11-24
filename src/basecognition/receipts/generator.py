@@ -11,7 +11,7 @@ from basecognition.canonical import digest
 from basecognition.engine.aggregation import display_label, receipt_status
 from basecognition.engine.evaluator import OutcomeEvaluation
 from basecognition.models.common import (
-    AUTHORITATIVE_INTENT_ORIGINS,
+    INTENT_ASSESSABLE_ORIGINS,
     ClaimType,
     IntentOriginKind,
     OutcomeStatus,
@@ -213,7 +213,7 @@ def _outcome_summary(ev: OutcomeEvaluation) -> str:
 def _derived_limitations(e: EvaluatedOutcome) -> list[str]:
     out: list[str] = []
     origin: IntentOrigin | None = e.instance.intent_origin
-    if origin is None or origin.kind not in AUTHORITATIVE_INTENT_ORIGINS:
+    if origin is None or origin.kind not in INTENT_ASSESSABLE_ORIGINS:
         kind = origin.kind.value if origin else "unknown"
         out.append(
             f"Intent origin is '{kind}': intent was not supplied by an authorized caller, so "

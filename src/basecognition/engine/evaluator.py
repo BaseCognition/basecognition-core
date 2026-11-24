@@ -21,7 +21,7 @@ from basecognition.engine.expressions import (
     compile_expression,
 )
 from basecognition.models.common import (
-    AUTHORITATIVE_INTENT_ORIGINS,
+    INTENT_ASSESSABLE_ORIGINS,
     AssertionVerdict,
     Completeness,
     CorrelationStatus,
@@ -139,7 +139,7 @@ class ContractEvaluator:
         requested = set(instance.requested_scopes)
         intent_ok = (
             instance.intent_origin is not None
-            and instance.intent_origin.kind in AUTHORITATIVE_INTENT_ORIGINS
+            and instance.intent_origin.kind in INTENT_ASSESSABLE_ORIGINS
         )
         checks = [
             self._evaluate_assertion(
@@ -310,7 +310,7 @@ class ContractEvaluator:
             derived = sorted(
                 n
                 for n in main.referenced_inputs
-                if instance.input_origins.get(n) not in AUTHORITATIVE_INTENT_ORIGINS
+                if instance.input_origins.get(n) not in INTENT_ASSESSABLE_ORIGINS
                 and instance.pinned_inputs.get(n) is not None
             )
             if derived:

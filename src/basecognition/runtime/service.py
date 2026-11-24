@@ -109,6 +109,7 @@ class VerificationService:
         clock: Clock = utcnow,
         id_factory: Callable[[str], str] = _new_id,
         webhook_sources: dict[str, WebhookSource] | None = None,
+        model_adapter: Any = None,
     ) -> None:
         self.store = store
         self.registry = registry
@@ -116,6 +117,8 @@ class VerificationService:
         self.clock = clock
         self.new_id = id_factory
         self.webhook_sources = webhook_sources or {}
+        #: Optional model adapter (None unless AI features are explicitly enabled).
+        self.model_adapter = model_adapter
 
     # ================================================================ tasks
 
