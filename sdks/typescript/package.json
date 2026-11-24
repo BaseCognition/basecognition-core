@@ -1,0 +1,21 @@
+{
+  "name": "@basecognition/client",
+  "version": "0.1.0",
+  "description": "TypeScript client for the BaseCognition Core REST API. AI executes. BaseCognition verifies.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "files": ["dist"],
+  "engines": {"node": ">=20"},
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/client.test.mjs",
+    "example": "npm run build && node dist/examples/refund.js"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  }
+}
