@@ -46,7 +46,8 @@ def render_text(r: VerificationReceipt) -> str:
         src = "fixture" if e.fixture else "live"
         err = f"  error={e.error}" if e.error else ""
         lines.append(
-            f"  {e.id} {e.provider}/{e.operation} [{src}] account={e.source_identity} "
+            f"  {e.id} {e.spec_id} {e.provider}/{e.operation} [{src}] "
+            f"account={e.source_identity} "
             f"records={','.join(e.resource_ids) or '-'} completeness={e.completeness.value} "
             f"correlation={e.correlation.value}{err}"
         )

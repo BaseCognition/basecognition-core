@@ -106,10 +106,15 @@ class ContractEvaluator:
         self.contract = contract
         self._specs: dict[str, EvidenceSpec] = {e.id: e for e in contract.evidence}
         self._compiled: dict[str, tuple[CompiledExpression, CompiledExpression | None]] = {}
+        self._display: dict[str, tuple[CompiledExpression | None, CompiledExpression | None]] = {}
         for a in contract.assertions:
             main = compile_expression(a.expression)
             transient = compile_expression(a.transient_when) if a.transient_when else None
             self._compiled[a.id] = (main, transient)
+            self._display[a.id] = (
+                compile_expression(a.expect) if a.expect else None,
+                compile_expression(a.observe) if a.observe else None,
+            )
 
     # ------------------------------------------------------------------ public
 
@@ -268,6 +273,11 @@ class ContractEvaluator:
         prereqs = sorted(set(a.requires) | (main.referenced_evidence & set(self._specs)))
         evidence_ids = [evidence[p].evidence_id for p in prereqs if p in evidence]
         expected, observed = _summaries(a.expression, activation)
+        expect_expr, observe_expr = self._display[a.id]
+        if expect_expr is not None:
+            expected = expect_expr.observe(activation)
+        if observe_expr is not None:
+            observed = observe_expr.observe(activation)
 
         def result(verdict: AssertionVerdict, reason: str, message: str = "") -> AssertionResult:
             return AssertionResult(
@@ -283,7 +293,8 @@ class ContractEvaluator:
                 message=message,
             )
 
-        if a.scope not in requested:
+        if a.scope not in requested and a.required:
+            # Optional checks are still evaluated (informational; they never change a status).
             return result(AssertionVerdict.NOT_ASSESSED, "out_of_scope")
         if a.scope is Scope.INTENT and not intent_ok:
             return result(

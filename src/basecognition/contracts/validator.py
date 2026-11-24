@@ -37,7 +37,12 @@ def validate_contract(
     used_evidence: set[str] = set()
     used_inputs: set[str] = set()
     for a in contract.assertions:
-        for label, source in (("expression", a.expression), ("transient_when", a.transient_when)):
+        for label, source in (
+            ("expression", a.expression),
+            ("transient_when", a.transient_when),
+            ("observe", a.observe),
+            ("expect", a.expect),
+        ):
             if source is None:
                 continue
             try:

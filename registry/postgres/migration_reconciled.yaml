@@ -1,0 +1,70 @@
+schema_version: 1
+id: postgres.migration_reconciled
+version: 1.0.0
+claim_type: state_holds
+description: >-
+  Reconcile a source and target table at a fixed watermark: counts, missing/extra keys,
+  per-row content digests over declared columns, duplicate keys, required non-null columns and
+  integer column sums.
+inputs:
+  source_snapshot: {type: string, origin: context}
+  target_snapshot: {type: string, origin: context}
+  watermark: {type: timestamp}
+evidence:
+  - id: source
+    provider: postgres
+    connection: migration_source
+    operation: table_snapshot
+    parameters: {snapshot: {ref: inputs.source_snapshot}, watermark: {ref: inputs.watermark}}
+    require_complete: true
+  - id: target
+    provider: postgres
+    connection: migration_target
+    operation: table_snapshot
+    parameters: {snapshot: {ref: inputs.target_snapshot}, watermark: {ref: inputs.watermark}}
+    require_complete: true
+assertions:
+  - id: row_counts_match
+    scope: intent
+    requires: [source, target]
+    expression: evidence.target.count == evidence.source.count
+    expect: evidence.source.count
+    observe: evidence.target.count
+  - id: no_missing_keys
+    scope: intent
+    requires: [source, target]
+    expression: size(missing_keys(evidence.source.row_digests, evidence.target.row_digests)) == 0
+    observe: missing_keys(evidence.source.row_digests, evidence.target.row_digests)
+  - id: no_extra_keys
+    scope: intent
+    requires: [source, target]
+    expression: size(missing_keys(evidence.target.row_digests, evidence.source.row_digests)) == 0
+    observe: missing_keys(evidence.target.row_digests, evidence.source.row_digests)
+  - id: row_contents_match
+    scope: intent
+    requires: [source, target]
+    expression: size(changed_keys(evidence.source.row_digests, evidence.target.row_digests)) == 0
+    observe: changed_keys(evidence.source.row_digests, evidence.target.row_digests)
+  - id: no_duplicate_target_keys
+    scope: intent
+    requires: [target]
+    expression: evidence.target.duplicate_key_count == 0
+    observe: evidence.target.duplicate_keys
+  - id: required_columns_non_null
+    scope: intent
+    requires: [target]
+    expression: evidence.target.null_violations.all(c, evidence.target.null_violations[c] == 0)
+    observe: evidence.target.null_violations
+  - id: sums_match
+    scope: intent
+    requires: [source, target]
+    expression: evidence.target.sums == evidence.source.sums
+    expect: evidence.source.sums
+    observe: evidence.target.sums
+temporal: {deadline_after: 2h, poll_interval: 60s, max_attempts: 60}
+aliases:
+  - {provider: postgres, operation: migrate_table}
+limitations:
+  - Equality is established only for the declared columns and rows at or below the watermark.
+  - Row digests compare normalized values; type changes that preserve normalized values are not detected.
+  - Snapshots of source and target are separate read transactions; writes after the watermark are excluded, not frozen.

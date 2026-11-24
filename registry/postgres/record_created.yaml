@@ -1,0 +1,42 @@
+schema_version: 1
+id: postgres.record_created
+version: 1.0.0
+claim_type: execution_correlated
+description: >-
+  Verify a row was created for this task: correct key, expected field values, stamped with the
+  task's trusted request key, and created after the request.
+inputs:
+  table: {type: string, origin: context, description: Allowlisted table alias on the connection}
+  key: {type: string}
+  request_id: {type: string}
+  expected_fields: {type: object}
+  requested_at: {type: timestamp}
+evidence:
+  - id: record
+    provider: postgres
+    connection: app_db_read
+    operation: get_record
+    parameters:
+      table: {ref: inputs.table}
+      key: {ref: inputs.key}
+    correlation: task_bound
+assertions:
+  - id: record_present
+    scope: action
+    requires: [record]
+    expression: size(evidence.record) > 0
+  - id: fields_match_expected
+    scope: intent
+    requires: [record]
+    expression: inputs.expected_fields.all(f, f in evidence.record && evidence.record[f] == inputs.expected_fields[f])
+correlation:
+  require_task_link: true
+  task_key: {ref: inputs.request_id}
+  not_before: {ref: inputs.requested_at}
+temporal: {deadline_after: 1h, poll_interval: 15s, max_attempts: 240}
+aliases:
+  - {provider: postgres, operation: insert_record}
+limitations:
+  - Requires the table to carry the task request key in a configured task_key_column.
+  - Only the declared expected fields are compared; other columns are not verified.
+  - Absence is treated as authoritative only if the connection marks the table so.

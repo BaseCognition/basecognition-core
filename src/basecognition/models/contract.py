@@ -89,6 +89,9 @@ class AssertionSpec(StrictModel):
     expression: str = Field(min_length=1, max_length=4096)
     #: When true (and the deadline has not passed) the assertion is PENDING rather than evaluated.
     transient_when: str | None = Field(default=None, min_length=1, max_length=4096)
+    #: Display-only expressions for the receipt's expected/observed summaries.
+    observe: str | None = Field(default=None, min_length=1, max_length=4096)
+    expect: str | None = Field(default=None, min_length=1, max_length=4096)
     description: str = ""
 
 

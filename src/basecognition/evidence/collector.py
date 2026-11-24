@@ -90,7 +90,7 @@ class EvidenceCollector:
     ) -> EvidenceEnvelope:
         ev_id = evidence_id_for(run_id, attempt, instance.instance_id, spec.id)
         try:
-            params = self._bind(spec, instance)
+            params = self._bind(spec, instance, contract)
         except ProviderError as exc:
             return self._failure(spec, ev_id, now, exc.code, str(exc), params={})
         request = EvidenceRequest(
@@ -207,13 +207,18 @@ class EvidenceCollector:
         return env
 
     @staticmethod
-    def _bind(spec: EvidenceSpec, instance: ContractInstance) -> dict[str, Any]:
+    def _bind(
+        spec: EvidenceSpec, instance: ContractInstance, contract: ContractTemplate
+    ) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for name, binding in spec.parameters.items():
             if isinstance(binding, RefBinding):
                 root, _, rest = binding.ref.partition(".")
                 if root == "inputs":
                     value = instance.pinned_inputs.get(rest)
+                    input_spec = contract.inputs.get(rest)
+                    if value is None and input_spec is not None and not input_spec.required:
+                        continue  # optional input not supplied: omit the parameter
                 elif root == "task" and rest == "task_id":
                     value = instance.task_id
                 else:

@@ -1,0 +1,40 @@
+schema_version: 1
+id: postgres.record_updated
+version: 1.0.0
+claim_type: state_transition
+description: >-
+  Verify that a row now holds the expected field values and that at least one of those fields
+  changed relative to a baseline captured before execution.
+inputs:
+  table: {type: string, origin: context}
+  key: {type: string}
+  expected_fields: {type: object}
+evidence:
+  - id: before
+    provider: postgres
+    connection: app_db_read
+    operation: get_record
+    parameters: {table: {ref: inputs.table}, key: {ref: inputs.key}}
+    baseline: true
+    description: Row state captured at task registration (before execution).
+  - id: after
+    provider: postgres
+    connection: app_db_read
+    operation: get_record
+    parameters: {table: {ref: inputs.table}, key: {ref: inputs.key}}
+    correlation: resource_bound
+assertions:
+  - id: fields_now_match
+    scope: intent
+    requires: [after]
+    expression: inputs.expected_fields.all(f, f in evidence.after && evidence.after[f] == inputs.expected_fields[f])
+  - id: changed_since_baseline
+    scope: action
+    requires: [after]
+    expression: inputs.expected_fields.exists(f, !(f in baseline.before) || baseline.before[f] != evidence.after[f])
+temporal: {deadline_after: 1h, poll_interval: 15s, max_attempts: 240}
+aliases:
+  - {provider: postgres, operation: update_record}
+limitations:
+  - The baseline proves the values changed during the task window, not which actor changed them.
+  - If the baseline could not be captured the transition check is inconclusive.

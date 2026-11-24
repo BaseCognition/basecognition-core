@@ -1,0 +1,40 @@
+schema_version: 1
+id: postgres.record_absent
+version: 1.0.0
+claim_type: state_holds
+description: >-
+  Verify that no row with the key exists in a complete, authorized lookup. Deletion causation
+  additionally requires the optional baseline check.
+inputs:
+  table: {type: string, origin: context}
+  key: {type: string}
+evidence:
+  - id: before
+    provider: postgres
+    connection: app_db_read
+    operation: record_exists
+    parameters: {table: {ref: inputs.table}, key: {ref: inputs.key}}
+    baseline: true
+  - id: lookup
+    provider: postgres
+    connection: app_db_read
+    operation: record_exists
+    parameters: {table: {ref: inputs.table}, key: {ref: inputs.key}}
+    require_complete: true
+assertions:
+  - id: record_absent
+    scope: intent
+    requires: [lookup]
+    expression: evidence.lookup.exists == false
+    transient_when: evidence.lookup.exists == true
+  - id: existed_at_baseline
+    scope: action
+    required: false
+    requires: [lookup]
+    expression: baseline.before.exists == true && evidence.lookup.exists == false
+temporal: {deadline_after: 1h, poll_interval: 15s, max_attempts: 240, transient_at_deadline: fail}
+aliases:
+  - {provider: postgres, operation: delete_record}
+limitations:
+  - Absence is only established for tables the connection marks as authoritative (role sees all rows).
+  - Without the baseline check the receipt does not establish that this task deleted the row.

@@ -109,6 +109,34 @@ class CompiledExpression:
             return EvalResult(EvalOutcome.TRUE if bool(result) else EvalOutcome.FALSE)
         return EvalResult(EvalOutcome.NON_BOOLEAN, type(result).__name__)
 
+    def observe(self, activation: Mapping[str, Any]) -> Any:
+        """Evaluate for display only (any JSON-like type); errors yield None."""
+        try:
+            result = self._program.evaluate(to_cel(activation))
+        except (CELEvalError, RecursionError, ActivationError):
+            return None
+        if isinstance(result, CELEvalError):
+            return None
+        return from_cel(result)
+
+
+def from_cel(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, celtypes.BoolType):
+        return bool(value)
+    if isinstance(value, celtypes.IntType | celtypes.UintType):
+        return int(value)
+    if isinstance(value, celtypes.StringType):
+        return str(value)
+    if isinstance(value, celtypes.ListType | list):
+        return [from_cel(v) for v in value][:100]
+    if isinstance(value, celtypes.MapType | dict):
+        return {str(k): from_cel(v) for k, v in list(value.items())[:100]}
+    if isinstance(value, celtypes.TimestampType):
+        return value.isoformat().replace("+00:00", "Z")
+    return str(value)
+
 
 def _classify_error(exc: BaseException) -> EvalResult:
     args: tuple[Any, ...] = tuple(getattr(exc, "args", ()))

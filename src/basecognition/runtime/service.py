@@ -229,10 +229,15 @@ class VerificationService:
     def _default_scopes(
         self, template: ContractTemplate, policy_refs: list[str] | None
     ) -> list[Scope]:
-        scopes = [Scope.ACTION, Scope.INTENT]
-        if policy_refs:
+        """Scopes the contract can actually assess (required checks), policy only if refs given.
+
+        Explicitly requesting a scope the contract cannot assess yields INCONCLUSIVE instead.
+        """
+        assessable = {a.scope for a in template.assertions if a.required}
+        scopes: list[Scope] = [s for s in (Scope.ACTION, Scope.INTENT) if s in assessable]
+        if policy_refs and Scope.POLICY in assessable:
             scopes.append(Scope.POLICY)
-        return scopes
+        return scopes or [Scope.INTENT]
 
     def _resolve_contract(self, contract: str | None, operation: str | None) -> RegistryEntry:
         try:

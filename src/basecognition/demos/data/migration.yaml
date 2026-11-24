@@ -1,0 +1,39 @@
+# Demo 5: data engineering / migration. Synthetic rows; local disposable PostgreSQL only.
+description: Source-to-target table migration reconciliation at a fixed watermark.
+registered_at: "2026-11-24T12:00:00Z"
+watermark: "2026-11-24T11:00:00Z"
+source_rows:
+  - [1, "ada@example.test", 1500, "2026-11-20T10:00:00Z"]
+  - [2, "grace@example.test", 0, "2026-11-21T10:00:00Z"]
+  - [3, "alan@example.test", 99900, "2026-11-22T10:00:00Z"]
+  - [4, "edsger@example.test", 2500, "2026-11-23T10:00:00Z"]
+  - [5, "barbara@example.test", 12000, "2026-11-24T10:30:00Z"]
+  - [6, "late@example.test", 700, "2026-11-24T11:30:00Z"]   # after the watermark: excluded
+scenarios:
+  reconciled:
+    summary: Target equals source for all rows at or below the watermark.
+    expected: VERIFIED
+    target: copy
+  missing_rows:
+    summary: Two rows were not migrated.
+    expected: FAILED
+    target: {drop_ids: [3, 4]}
+  same_count_wrong_values:
+    summary: Same row count, but one email and one balance differ; a count-only check would pass.
+    expected: FAILED
+    target: {change: {2: {email: "grace@typo.test"}, 5: {balance_minor: 12001}}}
+  duplicate_keys:
+    summary: One source row was written twice to the target and another dropped (count unchanged).
+    expected: FAILED
+    target: {drop_ids: [4], duplicate_ids: [1]}
+  unknown_watermark:
+    summary: The migration watermark was not supplied, so a consistent comparison is impossible.
+    expected: INCONCLUSIVE
+    target: copy
+    omit_watermark: true
+    force_final: true
+  target_unreachable:
+    summary: The target database cannot be reached; nothing about the target can be established.
+    expected: INCONCLUSIVE
+    target: unreachable
+    force_final: true

@@ -1,0 +1,24 @@
+schema_version: 1
+id: postgres.query_assertion_passed
+version: 1.0.0
+claim_type: state_holds
+description: Run an approved parameterized read query and compare its scalar result to the expected integer.
+inputs:
+  template: {type: string, origin: context}
+  params: {type: object, required: false}
+  expected_scalar: {type: integer}
+evidence:
+  - id: result
+    provider: postgres
+    connection: app_db_read
+    operation: run_query
+    parameters: {template: {ref: inputs.template}, params: {ref: inputs.params}}
+    require_complete: true
+assertions:
+  - id: scalar_matches
+    scope: intent
+    requires: [result]
+    expression: evidence.result.scalar == inputs.expected_scalar
+temporal: {deadline_after: 1h, poll_interval: 30s, max_attempts: 120}
+limitations:
+  - Only the approved query's semantics are verified; correctness of the query itself is the reviewer's responsibility.
