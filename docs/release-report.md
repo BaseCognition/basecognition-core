@@ -56,7 +56,7 @@ docker compose up --build                 # not runnable here (no Docker daemon)
 |---|---|
 | `./scripts/gate.sh` | ruff OK, ruff format OK, mypy --strict OK (89 files), **pytest 1219 passed** (4 deprecation warnings from dependencies) |
 | `uv run python scripts/scorecard.py` | **201 labelled scenarios, 201 match, 0 false passes, 0 false failures** (`docs/scorecard.md`) |
-| `uv run python scripts/bench.py` | see `docs/benchmarks.md` (≈0.15 ms per CEL check; ≈2 ms per 7-check contract; ≈145 ms end-to-end fixture refund) |
+| `uv run python scripts/bench.py` | `docs/benchmarks.md`: ≈0.15-0.19 ms median per CEL check, ≈2.0-2.2 ms per 7-check contract evaluation, ≈145-230 ms per end-to-end fixture refund (two runs; varies with machine load) |
 | `./scripts/release_smoke.sh` | wheel installs in a fresh venv; 25+ approved bundled contracts; demo exit code 1 for FAILED; API healthy |
 | `npm test` (via `tests/integration/test_typescript_sdk.py`) | live TS → Python runtime test passed (mismatch → FAILED, replay matches) |
 | `docker compose config -q` | valid |
