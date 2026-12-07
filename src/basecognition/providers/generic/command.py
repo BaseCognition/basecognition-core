@@ -70,6 +70,23 @@ class CIOptions(StrictModel):
     fixture: bool = False
 
 
+def interpreter_mounts(python: str) -> list[str]:
+    """Directories the sandbox must mount read-only for `python` to start.
+
+    Includes symlink targets: a venv interpreter often links into a managed
+    Python install whose real path differs from sys.base_prefix.
+    """
+    paths = {sys.prefix, sys.base_prefix}
+    link = Path(python).absolute()
+    for _ in range(40):
+        paths.add(str(link.parent.parent))
+        if not link.is_symlink():
+            break
+        link = (link.parent / link.readlink()).absolute()
+    paths |= {str(Path(p).resolve()) for p in list(paths)}
+    return sorted(p for p in paths if not p.startswith("/usr"))
+
+
 def sandbox_available() -> bool:
     exe = shutil.which("bwrap")
     if exe is None:
@@ -305,7 +322,6 @@ class CIProvider:
             shutil.copytree(cfg.tests_dir, target)
             report_path = "/work/.bc_report.xml"
             argv = [a.replace("{report}", report_path) for a in argv]
-            prefixes = sorted({sys.prefix, sys.base_prefix, str(Path(python).resolve().parent)})
             cmd = [
                 bwrap,
                 "--unshare-all",
@@ -348,9 +364,8 @@ class CIProvider:
                 "--chdir",
                 "/work",
             ]
-            for prefix in prefixes:
-                if not prefix.startswith("/usr"):
-                    cmd += ["--ro-bind", prefix, prefix]
+            for prefix in interpreter_mounts(python):
+                cmd += ["--ro-bind", prefix, prefix]
             try:
                 proc = subprocess.run(  # noqa: S603 - fixed argv, sandboxed
                     [*cmd, *argv], capture_output=True, timeout=cfg.timeout_s, check=False

@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from basecognition.evidence.provider import ProviderError
-from basecognition.providers.generic.command import CIOptions, parse_junit, sandbox_available
+from basecognition.providers.generic.command import (
+    CIOptions,
+    interpreter_mounts,
+    parse_junit,
+    sandbox_available,
+)
 
 needs_sandbox = pytest.mark.skipif(not sandbox_available(), reason="bubblewrap unavailable")
 
@@ -54,9 +59,8 @@ def _run_in_sandbox(tmp_path: Path, code: str) -> subprocess.CompletedProcess[st
         "--chdir",
         "/work",
     ]
-    for prefix in sorted({sys.prefix, sys.base_prefix}):
-        if not prefix.startswith("/usr"):
-            cmd += ["--ro-bind", prefix, prefix]
+    for prefix in interpreter_mounts(sys.executable):
+        cmd += ["--ro-bind", prefix, prefix]
     return subprocess.run(
         [*cmd, sys.executable, "probe.py"], capture_output=True, text=True, timeout=60, check=False
     )
