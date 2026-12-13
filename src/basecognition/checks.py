@@ -107,7 +107,7 @@ def evaluate(
     happened = applied and outcome is not False
     statement = happened if said_done else None
 
-    if not final and not happened:
+    if not final and not applied:
         return Verdict(
             status=Status.PENDING,
             intent_vs_execution=execution,

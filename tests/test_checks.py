@@ -91,3 +91,9 @@ def test_claim_is_false_when_record_misses_even_if_ask_was_vague() -> None:
     v = evaluate(REFUND, act(), Read(record={"amount": 0}), asked={}, said_done=True)
     assert v.claim_vs_outcome is False
     assert v.reasons == ["not_applied", "said_done_not_done"]
+
+
+def test_write_that_landed_with_wrong_values_fails_without_waiting() -> None:
+    v = evaluate(REFUND, act(5000), Read(record={"amount": 5000}), asked=ASKED, final=False)
+    assert v.status == Status.FAILED
+    assert v.reasons == ["wrong_action", "outcome_mismatch"]
