@@ -88,15 +88,17 @@ class Client:
         self._fetch_rules = rules is None
         self._rules_version = 0
         self._time_scale = time_scale
-        self._tasks: set[asyncio.Task[Any]] = set()
+        self._tasks: set[asyncio.Future[Any]] = set()
+        self._events: set[asyncio.Future[Any]] = set()
         self._started = False
 
-    def spawn(self, coro: Awaitable[Any]) -> None:
+    def spawn(self, coro: Awaitable[Any]) -> "asyncio.Future[Any]":
         task = asyncio.ensure_future(coro)
         self._tasks.add(task)
         task.add_done_callback(self._done)
+        return task
 
-    def _done(self, task: asyncio.Task[Any]) -> None:
+    def _done(self, task: "asyncio.Future[Any]") -> None:
         self._tasks.discard(task)
         if not task.cancelled() and task.exception():
             log.error("basecognition: background task failed", exc_info=task.exception())
@@ -259,7 +261,7 @@ async def observe(
     session_id, tenant = _session.get(), _tenant.get()
     action = Action(tool=tool, args=args, result=result, error=error)
     action_id = digest({"tool": tool, "args": args, "session": session_id})[:24]
-    client.spawn(
+    sent = client.spawn(
         client.sender.post(
             "/v1/events",
             {
@@ -272,25 +274,34 @@ async def observe(
             },
         )
     )
+    client._events.add(sent)
+    sent.add_done_callback(client._events.discard)
     if error is not None or tool not in _verifiers:
         return None
     if not verify:
-        client.spawn(client.recheck(action_id, action, start=0))
+        client.spawn(_after(sent, client.recheck(action_id, action, start=0)))
         return None
 
     try:
         read = await asyncio.wait_for(client.read(tool, args, result), timeout)
     except TimeoutError:
-        client.spawn(client.recheck(action_id, action, start=0))
+        client.spawn(_after(sent, client.recheck(action_id, action, start=0)))
         return Verdict(status=Status.PENDING, reasons=["read_timeout"])
-    client.spawn(client.send_read(action_id, 0, False, read))
+    client.spawn(_after(sent, client.send_read(action_id, 0, False, read)))
     verdict = client.settled(action, read) or Verdict(
         status=Status.PENDING if read.record is None else Status.UNVERIFIABLE,
         reasons=["no_rule"],
     )
     if verdict.status != Status.CONFIRMED and not read.error:
-        client.spawn(client.recheck(action_id, action, start=1))
+        client.spawn(_after(sent, client.recheck(action_id, action, start=1)))
     return verdict
+
+
+async def _after(first: "asyncio.Future[Any]", then: Awaitable[Any]) -> None:
+    """Send reads only after their event, so BaseCognition never sees a read for an unknown
+    action."""
+    await asyncio.gather(first, return_exceptions=True)
+    await then
 
 
 def action(
@@ -330,7 +341,10 @@ def transcript(session_id: str, turns: list[dict[str, Any]], *, tenant: str | No
         return
     client.start()
 
+    pending_events = list(client._events)
+
     async def send() -> None:
+        await asyncio.gather(*pending_events, return_exceptions=True)
         await client.sender.post(
             "/v1/transcripts",
             {
