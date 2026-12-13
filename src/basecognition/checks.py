@@ -104,7 +104,7 @@ def evaluate(
     except RuleError:
         return Verdict(status=Status.UNVERIFIABLE, reasons=["rule_error"])
 
-    happened = outcome if outcome is not None else applied
+    happened = applied and outcome is not False
     statement = happened if said_done else None
 
     if not final and not happened:

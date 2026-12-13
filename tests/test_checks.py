@@ -85,3 +85,9 @@ def test_broken_rule_is_unverifiable() -> None:
     v = evaluate(rule, act(), Read(record={"amount": 12000}))
     assert v.status == Status.UNVERIFIABLE
     assert v.reasons == ["rule_error"]
+
+
+def test_claim_is_false_when_record_misses_even_if_ask_was_vague() -> None:
+    v = evaluate(REFUND, act(), Read(record={"amount": 0}), asked={}, said_done=True)
+    assert v.claim_vs_outcome is False
+    assert v.reasons == ["not_applied", "said_done_not_done"]
