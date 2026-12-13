@@ -1,0 +1,49 @@
+[project]
+name = "basecognition"
+version = "0.2.0"
+description = "Check what AI agents did against the systems they changed."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+authors = [{ name = "The BaseCognition Authors" }]
+dependencies = [
+  "pydantic>=2.9,<3",
+  "cel-python==0.5.0",
+  "httpx>=0.27,<1",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "ruff>=0.7",
+  "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/basecognition"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+strict = true
+packages = ["basecognition"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["celpy", "celpy.*"]
+ignore_missing_imports = true
