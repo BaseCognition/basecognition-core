@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from basecognition.redact import redact
+from basecognition.redact import redact_payload
 
 log = logging.getLogger("basecognition")
 
@@ -41,7 +41,7 @@ class Sender:
 
     async def post(self, path: str, payload: dict[str, Any]) -> httpx.Response | None:
         """POST redacted JSON. Returns None when BaseCognition can't be reached."""
-        body = json.dumps(redact(payload), default=str).encode()
+        body = json.dumps(redact_payload(payload), default=str).encode()
         try:
             response = await self._request("POST", path, body)
         except httpx.HTTPStatusError as exc:

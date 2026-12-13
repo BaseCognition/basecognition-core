@@ -92,3 +92,17 @@ def test_redact_masks_personal_data_but_keeps_ids_and_dates() -> None:
     assert value["reservation_id"] == "48213"
     assert value["check_in"] == "2027-01-14"
     assert value["amount"] == 12000
+
+
+def test_ids_and_non_card_digit_runs_are_kept() -> None:
+    from basecognition.redact import redact_payload
+
+    payload = redact_payload(
+        {
+            "session_id": "sim-1797192000-001",
+            "args": {"booking": "1797192000123456", "card": "4111 1111 1111 1111"},
+        }
+    )
+    assert payload["session_id"] == "sim-1797192000-001"
+    assert payload["args"]["booking"] == "1797192000123456"
+    assert payload["args"]["card"] == MASK
