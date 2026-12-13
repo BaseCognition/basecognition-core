@@ -66,6 +66,13 @@ def _eval(expression: str, names: dict[str, Any]) -> bool:
     return bool(value)
 
 
+def _stated(value: Any) -> Any:
+    """Drop nulls: in an ask, null means the customer didn't state it."""
+    if isinstance(value, dict):
+        return {k: _stated(v) for k, v in value.items() if v is not None}
+    return value
+
+
 def evaluate(
     rule: Rule,
     action: Action,
@@ -87,6 +94,7 @@ def evaluate(
     if expected_property is not None and read.property_id != expected_property:
         return Verdict(status=Status.UNVERIFIABLE, reasons=["wrong_property"])
 
+    asked = _stated(asked) if asked else None
     names = {
         "asked": asked or {},
         "action": action.model_dump(),

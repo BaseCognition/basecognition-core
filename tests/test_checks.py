@@ -97,3 +97,9 @@ def test_write_that_landed_with_wrong_values_fails_without_waiting() -> None:
     v = evaluate(REFUND, act(5000), Read(record={"amount": 5000}), asked=ASKED, final=False)
     assert v.status == Status.FAILED
     assert v.reasons == ["wrong_action", "outcome_mismatch"]
+
+
+def test_null_in_the_ask_means_not_stated() -> None:
+    v = evaluate(REFUND, act(), Read(record={"amount": 12000}), asked={"amount": None})
+    assert v.status == Status.CONFIRMED
+    assert v.intent_vs_execution is None
