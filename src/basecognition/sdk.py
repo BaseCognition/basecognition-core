@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -123,7 +124,8 @@ class Client:
 
     async def _refresh_rules(self) -> None:
         while True:
-            response = await self.sender.get(f"/v1/rules?since={self._rules_version}")
+            query = urlencode({"since": self._rules_version, "agent": self.agent})
+            response = await self.sender.get(f"/v1/rules?{query}")
             if response is not None and response.status_code == 200:
                 body = response.json()
                 self.rules = load_rules(body["rules"])
